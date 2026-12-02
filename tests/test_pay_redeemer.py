@@ -546,9 +546,56 @@ def test_attempt_book_rejects_non_closed_error_code(tmp_path):
     "channel account does not exist",
     f"account does not exist: {CHANNEL}",
 ])
-def test_missing_channel_account_has_distinct_error_code(message):
+def test_missing_account_code_requires_read_context(message):
+    error = pay_voucher.VoucherError(message)
+
+    assert pay_redeemer.payment_error_code(error) == "rpc-unavailable"
     assert pay_redeemer.payment_error_code(
-        pay_voucher.VoucherError(message)) == "channel-account-missing"
+        error, missing_account_code="channel-account-missing"
+    ) == "channel-account-missing"
+    assert pay_redeemer.payment_error_code(
+        error, missing_account_code="escrow-account-missing"
+    ) == "escrow-account-missing"
+
+
+def test_closed_missing_account_code_still_requires_matching_read_context():
+    error = pay_voucher.VoucherError("channel-account-missing")
+
+    assert pay_redeemer.payment_error_code(error) == "rpc-unavailable"
+    assert pay_redeemer.payment_error_code(
+        error, missing_account_code="escrow-account-missing"
+    ) == "rpc-unavailable"
+    assert pay_redeemer.payment_error_code(
+        error, missing_account_code="channel-account-missing"
+    ) == "channel-account-missing"
+
+
+def test_missing_escrow_is_labelled_and_never_retires_channel(tmp_path):
+    class MissingEscrowRpc(Rpc):
+        channel_reads = 0
+
+        def read_channel(self, channel, program):
+            self.channel_reads += 1
+            return super().read_channel(channel, program)
+
+        def read_escrow_owner(self, escrow, program):
+            assert (escrow, program) == (ESCROW, PROGRAM)
+            raise pay_voucher.VoucherError(f"account does not exist: {escrow}")
+
+    rpc = MissingEscrowRpc(tmp_path / "redeems.sqlite")
+    messages = []
+
+    first = run(tmp_path, rpc, log=messages.append)
+    second = run(tmp_path, rpc, log=messages.append)
+
+    key = (str((tmp_path / "redeems.sqlite").resolve()), CHANNEL)
+    assert first["skipped"] == second["skipped"] == 1
+    assert rpc.channel_reads == 2
+    assert key not in pay_redeemer._retired_missing_channels
+    assert [message for message in messages if "escrow unavailable" in message] == [
+        f"skip {CHANNEL}: finalized escrow unavailable (escrow-account-missing)",
+        f"skip {CHANNEL}: finalized escrow unavailable (escrow-account-missing)",
+    ]
 
 
 def test_missing_channel_account_log_is_rate_limited_across_cycles(tmp_path):
@@ -633,6 +680,175 @@ def test_proven_satisfied_missing_channel_is_retired_in_memory(tmp_path):
     assert second["examined"] == 0 and second["skipped"] == 0
     assert any("channel-account-missing" in message and "retired" in message
                for message in messages)
+
+
+@pytest.mark.parametrize(("kind", "attempt_total"), [
+    ("redeem", 110),
+    ("finalize", 0),
+])
+def test_finalized_covering_attempt_retires_missing_channel(
+        tmp_path, kind, attempt_total):
+    store = _worker_store(tmp_path, total=110, redeemed=100)
+    attempts_path = tmp_path / "redeems.sqlite"
+    with pay_redeemer.AttemptBook(attempts_path) as book:
+        attempt_id = book.record(
+            channel=CHANNEL, kind=kind, signature=f"covering-{kind}",
+            blockhash=BLOCKHASH, last_valid_block_height=100,
+            chain_now=1_000, total=attempt_total)
+        book.resolve(attempt_id, "succeeded", 1_001)
+
+    class MissingRpc(Rpc):
+        reads = 0
+
+        def read_channel(self, channel, program):
+            self.reads += 1
+            raise pay_voucher.VoucherError(f"account does not exist: {channel}")
+
+    rpc = MissingRpc(attempts_path)
+    try:
+        results = [pay_redeemer.run_redeemer(
+            store=store, rpc=rpc, wallet=WALLET, program=PROGRAM, mint=MINT,
+            attempts_path=attempts_path, lock_path=tmp_path / "redeem.lock",
+            log=lambda _message: None) for _cycle in range(2)]
+    finally:
+        store.close()
+
+    assert rpc.reads == 1
+    assert [result["examined"] for result in results] == [1, 0]
+
+
+def test_sent_unresolved_attempt_is_not_retired_and_is_rechecked(tmp_path):
+    store = _worker_store(tmp_path, total=100, redeemed=100)
+    attempts_path = tmp_path / "redeems.sqlite"
+    with pay_redeemer.AttemptBook(attempts_path) as book:
+        book.record(
+            channel=CHANNEL, kind="redeem", signature="sent-unresolved",
+            blockhash=BLOCKHASH, last_valid_block_height=100,
+            chain_now=1_000, total=100)
+
+    class ConfirmedRpc(Rpc):
+        status_reads = 0
+        channel_reads = 0
+
+        def signature_status(self, signature):
+            assert signature == "sent-unresolved"
+            self.status_reads += 1
+            return {"err": None, "confirmationStatus": "confirmed"}
+
+        def read_channel(self, channel, program):
+            self.channel_reads += 1
+            raise pay_voucher.VoucherError(f"account does not exist: {channel}")
+
+    rpc = ConfirmedRpc(attempts_path)
+    try:
+        results = [pay_redeemer.run_redeemer(
+            store=store, rpc=rpc, wallet=WALLET, program=PROGRAM, mint=MINT,
+            attempts_path=attempts_path, lock_path=tmp_path / "redeem.lock",
+            log=lambda _message: None) for _cycle in range(2)]
+    finally:
+        store.close()
+
+    key = (str(attempts_path.resolve()), CHANNEL)
+    assert rpc.status_reads == 2
+    assert rpc.channel_reads == 0
+    assert [result["examined"] for result in results] == [1, 1]
+    assert key not in pay_redeemer._retired_missing_channels
+    with pay_redeemer.AttemptBook(attempts_path) as book:
+        assert [row["signature"] for row in book.unresolved(CHANNEL)] == [
+            "sent-unresolved"
+        ]
+
+
+def test_newer_voucher_reexamines_retired_missing_channel(tmp_path):
+    store = _worker_store(tmp_path, total=100, redeemed=100)
+
+    class MissingRpc(Rpc):
+        reads = 0
+
+        def read_channel(self, channel, program):
+            self.reads += 1
+            raise pay_voucher.VoucherError(f"account does not exist: {channel}")
+
+    rpc = MissingRpc(tmp_path / "redeems.sqlite")
+    try:
+        first = pay_redeemer.run_redeemer(
+            store=store, rpc=rpc, wallet=WALLET, program=PROGRAM, mint=MINT,
+            attempts_path=tmp_path / "redeems.sqlite",
+            lock_path=tmp_path / "redeem.lock", log=lambda _message: None)
+        key = (str((tmp_path / "redeems.sqlite").resolve()), CHANNEL)
+        assert key in pay_redeemer._retired_missing_channels
+        signature = ed25519.Ed25519PrivateKey.from_private_bytes(SIGNER_SEED).sign(
+            pay_voucher.voucher_message(PROGRAM, CHANNEL, 110))
+        state = pay_voucher.FakeChannelState(
+            {CHANNEL: channel_state(
+                redeemed=100, status="Closing", close_at=50_000)},
+            {ESCROW: OWNER}, program_id=PROGRAM)
+        store.accept({
+            "program": PROGRAM, "channel": CHANNEL, "total": 110,
+            "signature": base64.b64encode(signature).decode("ascii"),
+        }, configured_program=PROGRAM, state=state, now=1_001)
+        second = pay_redeemer.run_redeemer(
+            store=store, rpc=rpc, wallet=WALLET, program=PROGRAM, mint=MINT,
+            attempts_path=tmp_path / "redeems.sqlite",
+            lock_path=tmp_path / "redeem.lock", log=lambda _message: None)
+    finally:
+        store.close()
+
+    assert rpc.reads == 2
+    assert first["examined"] == second["examined"] == 1
+    assert second["skipped"] == 1
+    assert key not in pay_redeemer._retired_missing_channels
+
+
+def test_missing_account_caches_are_bounded_and_pair_evicted(monkeypatch):
+    keys = [(f"attempts-{index}", f"channel-{index}") for index in range(3)]
+    monkeypatch.setattr(pay_redeemer, "_MISSING_ACCOUNT_CACHE_MAX", 2)
+    try:
+        for index, key in enumerate(keys):
+            pay_redeemer._missing_account_log_state[key] = ((index,), 0.0)
+            pay_redeemer._retired_missing_channels[key] = (index,)
+            pay_redeemer._touch_missing_account_cache(key)
+
+        assert list(pay_redeemer._missing_account_cache_lru) == keys[1:]
+        assert set(pay_redeemer._missing_account_log_state) == set(keys[1:])
+        assert set(pay_redeemer._retired_missing_channels) == set(keys[1:])
+        assert keys[0] not in pay_redeemer._missing_account_log_state
+        assert keys[0] not in pay_redeemer._retired_missing_channels
+    finally:
+        for key in keys:
+            pay_redeemer._drop_missing_account_cache(key)
+
+
+def test_voucher_removal_prunes_paired_missing_account_cache(tmp_path):
+    store = _worker_store(tmp_path, total=100, redeemed=100)
+    attempts_path = tmp_path / "redeems.sqlite"
+
+    class MissingRpc(Rpc):
+        def read_channel(self, channel, program):
+            raise pay_voucher.VoucherError(f"account does not exist: {channel}")
+
+    rpc = MissingRpc(attempts_path)
+    try:
+        pay_redeemer.run_redeemer(
+            store=store, rpc=rpc, wallet=WALLET, program=PROGRAM, mint=MINT,
+            attempts_path=attempts_path, lock_path=tmp_path / "redeem.lock",
+            log=lambda _message: None)
+        key = (str(attempts_path.resolve()), CHANNEL)
+        assert key in pay_redeemer._missing_account_log_state
+        assert key in pay_redeemer._retired_missing_channels
+
+        store._db.execute("DELETE FROM vouchers WHERE channel=?", (CHANNEL,))
+        result = pay_redeemer.run_redeemer(
+            store=store, rpc=rpc, wallet=WALLET, program=PROGRAM, mint=MINT,
+            attempts_path=attempts_path, lock_path=tmp_path / "redeem.lock",
+            log=lambda _message: None)
+    finally:
+        store.close()
+
+    assert result["examined"] == 0
+    assert key not in pay_redeemer._missing_account_cache_lru
+    assert key not in pay_redeemer._missing_account_log_state
+    assert key not in pay_redeemer._retired_missing_channels
 
 
 @pytest.mark.parametrize(("failure", "expected"), [

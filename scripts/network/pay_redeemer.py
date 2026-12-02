@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import sqlite3
 import time
+from collections import OrderedDict
 from pathlib import Path
 from typing import Callable, Iterable
 
@@ -21,16 +22,25 @@ from network.pay_wallet import load_wallet_identity
 DEFAULT_THRESHOLD = 1_000_000
 DEFAULT_MAX_AGE_S = 24 * 60 * 60
 _ATTEMPT_ERROR_CODES = {
-    "", "channel-account-missing", "finalized-error", "rpc-unavailable",
-    "send-refused", "status-unknown",
+    "", "channel-account-missing", "escrow-account-missing", "finalized-error",
+    "rpc-unavailable", "send-refused", "status-unknown",
+}
+_ACCOUNT_MISSING_ERROR_CODES = {
+    "channel-account-missing", "escrow-account-missing",
 }
 _MISSING_ACCOUNT_LOG_INTERVAL_S = 60 * 60
+_MISSING_ACCOUNT_CACHE_MAX = 1024
 _missing_account_log_state: dict[tuple[str, str], tuple[tuple, float]] = {}
 _retired_missing_channels: dict[tuple[str, str], tuple] = {}
+_missing_account_cache_lru: OrderedDict[tuple[str, str], None] = OrderedDict()
 
 
-def payment_error_code(exc: BaseException) -> str:
+def payment_error_code(exc: BaseException, *,
+                       missing_account_code: str | None = None) -> str:
     """Collapse payment/RPC failures to the durable diagnostic vocabulary."""
+    if (missing_account_code is not None
+            and missing_account_code not in _ACCOUNT_MISSING_ERROR_CODES):
+        raise ValueError("invalid missing-account error code")
     failures = []
     current: BaseException | None = exc
     seen = set()
@@ -38,15 +48,18 @@ def payment_error_code(exc: BaseException) -> str:
         seen.add(id(current))
         detail = str(current).strip()
         if detail in _ATTEMPT_ERROR_CODES and detail:
-            return detail
+            if (detail not in _ACCOUNT_MISSING_ERROR_CODES
+                    or detail == missing_account_code):
+                return detail
         failures.append((current, detail.lower()))
         current = current.__cause__ or current.__context__
 
     combined = " ".join(detail for _failure, detail in failures)
-    if any(isinstance(failure, pay_voucher.VoucherError)
-           and _missing_channel_account(failure)
-           for failure, _detail in failures):
-        return "channel-account-missing"
+    if (missing_account_code is not None
+            and any(isinstance(failure, pay_voucher.VoucherError)
+                    and _account_missing(failure)
+                    for failure, _detail in failures)):
+        return missing_account_code
     if any(isinstance(failure, pay_chain.TransactionDefiniteFailure)
            for failure, _detail in failures):
         return "finalized-error" if "finalized" in combined else "send-refused"
@@ -233,9 +246,10 @@ def _account_exists(rpc, address: str, *, owner: str) -> bool:
     return True
 
 
-def _missing_channel_account(exc: Exception) -> bool:
+def _account_missing(exc: Exception) -> bool:
     message = str(exc)
-    return (message == "channel account does not exist"
+    return (message in {"channel account does not exist",
+                        "escrow account does not exist"}
             or message.startswith("account does not exist:"))
 
 
@@ -244,13 +258,37 @@ def _voucher_state(voucher: pay_voucher.VoucherRecord) -> tuple:
             int(voucher.close_at))
 
 
+def _drop_missing_account_cache(key: tuple[str, str]) -> None:
+    _missing_account_cache_lru.pop(key, None)
+    _missing_account_log_state.pop(key, None)
+    _retired_missing_channels.pop(key, None)
+
+
+def _touch_missing_account_cache(key: tuple[str, str]) -> None:
+    _missing_account_cache_lru[key] = None
+    _missing_account_cache_lru.move_to_end(key)
+    while len(_missing_account_cache_lru) > _MISSING_ACCOUNT_CACHE_MAX:
+        stale, _unused = _missing_account_cache_lru.popitem(last=False)
+        _missing_account_log_state.pop(stale, None)
+        _retired_missing_channels.pop(stale, None)
+
+
+def _prune_missing_account_cache(attempt_path: str,
+                                 active_channels: set[str]) -> None:
+    for key in list(_missing_account_cache_lru):
+        if key[0] == attempt_path and key[1] not in active_channels:
+            _drop_missing_account_cache(key)
+
+
 def _missing_log_due(key: tuple[str, str], state: tuple) -> bool:
     now = time.monotonic()
     previous = _missing_account_log_state.get(key)
     if (previous is not None and previous[0] == state
             and now - previous[1] < _MISSING_ACCOUNT_LOG_INTERVAL_S):
+        _touch_missing_account_cache(key)
         return False
     _missing_account_log_state[key] = (state, now)
+    _touch_missing_account_cache(key)
     return True
 
 
@@ -493,18 +531,21 @@ def run_redeemer(*, store: pay_voucher.WorkerVoucherStore | None = None,
                     previous = by_channel.get(record.channel)
                     if previous is None or record.total > previous[0].total:
                         by_channel[record.channel] = (record, voucher_store)
+            attempt_scope = str(attempts.path.resolve())
+            _prune_missing_account_cache(attempt_scope, set(by_channel))
             for voucher in redeem_order(
                     [record for record, _source in by_channel.values()]):
                 vouchers = by_channel[voucher.channel][1]
                 if wanted is not None and voucher.channel != wanted:
                     continue
-                memory_key = (str(attempts.path.resolve()), voucher.channel)
+                memory_key = (attempt_scope, voucher.channel)
                 voucher_state = _voucher_state(voucher)
                 retired_state = _retired_missing_channels.get(memory_key)
                 if retired_state == voucher_state:
+                    _touch_missing_account_cache(memory_key)
                     continue
                 if retired_state is not None:
-                    _retired_missing_channels.pop(memory_key, None)
+                    _drop_missing_account_cache(memory_key)
                 result["examined"] += 1
                 if voucher.program != configured_program:
                     log(f"skip {voucher.channel}: voucher program is not NAK_PAY_PROGRAM")
@@ -518,7 +559,9 @@ def run_redeemer(*, store: pay_voucher.WorkerVoucherStore | None = None,
                 try:
                     state = rpc.read_channel(voucher.channel, configured_program)
                 except pay_voucher.VoucherError as exc:
-                    if _missing_channel_account(exc):
+                    error_code = payment_error_code(
+                        exc, missing_account_code="channel-account-missing")
+                    if error_code == "channel-account-missing":
                         proven_done = (voucher.total <= voucher.redeemed
                                        or attempts.proves_voucher_satisfied(
                                            voucher.channel, voucher.total))
@@ -529,21 +572,24 @@ def run_redeemer(*, store: pay_voucher.WorkerVoucherStore | None = None,
                                 "retired in memory"
                                 if proven_done else "; voucher retained")
                             log(f"skip {voucher.channel}: finalized channel unavailable "
-                                f"({payment_error_code(exc)}){suffix}")
+                                f"({error_code}){suffix}")
                         if proven_done:
                             _retired_missing_channels[memory_key] = voucher_state
+                            _touch_missing_account_cache(memory_key)
                     else:
-                        _missing_account_log_state.pop(memory_key, None)
+                        _drop_missing_account_cache(memory_key)
                         log(f"skip {voucher.channel}: finalized channel unavailable "
-                            f"({payment_error_code(exc)})")
+                            f"({error_code})")
                     result["skipped"] += 1
                     continue
-                _missing_account_log_state.pop(memory_key, None)
+                _drop_missing_account_cache(memory_key)
                 try:
                     owner = rpc.read_escrow_owner(state.escrow, configured_program)
                 except pay_voucher.VoucherError as exc:
-                    log(f"skip {voucher.channel}: finalized channel unavailable "
-                        f"({payment_error_code(exc)})")
+                    error_code = payment_error_code(
+                        exc, missing_account_code="escrow-account-missing")
+                    log(f"skip {voucher.channel}: finalized escrow unavailable "
+                        f"({error_code})")
                     result["skipped"] += 1
                     continue
                 expected = pay_chain.channel_pda(
@@ -601,8 +647,10 @@ def run_redeemer(*, store: pay_voucher.WorkerVoucherStore | None = None,
                         fresh_state = rpc.read_channel(
                             voucher.channel, configured_program)
                     except pay_voucher.VoucherError as exc:
+                        error_code = payment_error_code(
+                            exc, missing_account_code="channel-account-missing")
                         log(f"WARNING: voucher {voucher.channel} finalized channel "
-                            f"recheck failed ({payment_error_code(exc)}); voucher retained "
+                            f"recheck failed ({error_code}); voucher retained "
                             "and nothing was sent")
                         return None
                     # Read time after the account so the deadline observation
@@ -770,7 +818,7 @@ def finalize_payer_channels(*, book: pay_voucher.PayerChannelBook | None = None,
                     try:
                         state = rpc.read_channel(row.channel, configured_program)
                     except pay_voucher.VoucherError as exc:
-                        if _missing_channel_account(exc):
+                        if _account_missing(exc):
                             payer_book.mark_closed(row.channel)
                             log(f"finalized channel account is absent for {row.channel}; "
                                 "marked closed locally")
