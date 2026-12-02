@@ -576,7 +576,7 @@ def test_paid_stream_client_cancel_after_response_is_not_a_daemon_error(
     assert [list(response.token_ids.ids) for response in responses] == [[42]]
     assert settled[-1]["final"] is True
     assert settled[-1]["termination"] == "cancelled"
-    assert stderr == "[inference] client cancelled stream\n"
+    assert stderr == "[inference] stream cancelled (client closed or transport ended)\n"
     assert "Traceback" not in stderr
     manager.store.close()
 
@@ -621,7 +621,7 @@ def test_real_grpc_client_close_is_cancelled_without_traceback(tmp_path, capsys)
         assert settled["final"] is True
         assert settled["termination"] == "cancelled"
         stderr = capsys.readouterr().err
-        assert stderr == "[inference] client cancelled stream\n"
+        assert stderr == "[inference] stream cancelled (client closed or transport ended)\n"
         assert "Traceback" not in stderr
     finally:
         request_generator_can_close.set()

@@ -3535,7 +3535,7 @@ class WorkerServicer(pb_grpc.NakshatraServicer):
                     iterator_cancelled = False
             if iterator_cancelled:
                 paid_termination = "cancelled"
-                sys.stderr.write("[inference] client cancelled stream\n")
+                sys.stderr.write("[inference] stream cancelled (client closed or transport ended)\n")
                 return
             paid_termination = "daemon_error"
             import traceback
