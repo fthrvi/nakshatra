@@ -1,13 +1,16 @@
 from __future__ import annotations
 
+from concurrent import futures
 import hashlib
 import importlib.util
 import json
 import os
+import queue
 import stat
 import struct
 import sys
 import threading
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -21,6 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import nakshatra_auth as auth  # noqa: E402
 import nakshatra_grpc_auth as grpc_auth  # noqa: E402
 import nakshatra_pb2 as pb  # noqa: E402
+import nakshatra_pb2_grpc as pb_grpc  # noqa: E402
 import paid_admission as paid  # noqa: E402
 import worker  # noqa: E402
 
@@ -505,9 +509,19 @@ def test_paid_stream_meters_prompt_and_output_and_finalizes(tmp_path):
 
 
 class _IteratorRpcError(grpc.RpcError):
-    def __init__(self, code, details):
-        self._code = code
+    """The bare RpcError raised by grpc's cancelled server request iterator."""
+
+    def __init__(self, details):
         self._details = details
+
+    def __str__(self):
+        return self._details
+
+
+class _CodedIteratorRpcError(_IteratorRpcError):
+    def __init__(self, code, details):
+        super().__init__(details)
+        self._code = code
 
     def code(self):
         return self._code
@@ -515,13 +529,9 @@ class _IteratorRpcError(grpc.RpcError):
     def details(self):
         return self._details
 
-    def __str__(self):
-        return self._details
-
-
-def _rpc_error_after(step, code, details):
+def _rpc_error_after(step, error):
     yield step
-    raise _IteratorRpcError(code, details)
+    raise error
 
 
 class _FailSecondCallDaemon(_Daemon):
@@ -538,14 +548,28 @@ def _second_step():
     return step
 
 
+@pytest.mark.parametrize("iterator_error", [
+    pytest.param(_IteratorRpcError("client cancelled"), id="no-code-method"),
+    pytest.param(
+        _CodedIteratorRpcError(None, "client cancelled"), id="code-none"),
+    pytest.param(
+        _CodedIteratorRpcError(
+            grpc.StatusCode.CANCELLED, "client cancelled"),
+        id="code-cancelled"),
+])
 def test_paid_stream_client_cancel_after_response_is_not_a_daemon_error(
-        tmp_path, capsys):
+        tmp_path, capsys, iterator_error):
+    class InactiveContext(_Context):
+        def code(self):
+            return None
+
+        def is_active(self):
+            return False
+
     servicer, _daemon, manager, ledger = _servicer(tmp_path)
 
     responses = list(servicer.Inference(
-        _rpc_error_after(
-            _step(), grpc.StatusCode.CANCELLED, "client cancelled"),
-        _Context()))
+        _rpc_error_after(_step(), iterator_error), InactiveContext()))
     settled = [receipt for receipt, _signature in ledger.settle_calls]
     stderr = capsys.readouterr().err
 
@@ -555,6 +579,55 @@ def test_paid_stream_client_cancel_after_response_is_not_a_daemon_error(
     assert stderr == "[inference] client cancelled stream\n"
     assert "Traceback" not in stderr
     manager.store.close()
+
+
+def test_real_grpc_client_close_is_cancelled_without_traceback(tmp_path, capsys):
+    servicer, _daemon, manager, ledger = _servicer(tmp_path)
+    server = grpc.server(futures.ThreadPoolExecutor(max_workers=2))
+    pb_grpc.add_NakshatraServicer_to_server(servicer, server)
+    port = server.add_insecure_port("127.0.0.1:0")
+    assert port != 0
+    server.start()
+    channel = grpc.insecure_channel(f"127.0.0.1:{port}")
+    request_q = queue.Queue()
+    request_generator_can_close = threading.Event()
+
+    def requests():
+        while True:
+            request = request_q.get()
+            if request is None:
+                request_generator_can_close.wait()
+                return
+            yield request
+
+    try:
+        request_q.put(_step())
+        call = pb_grpc.NakshatraStub(channel).Inference(requests())
+        assert list(next(call).token_ids.ids) == [42]
+
+        # Match InferenceStream._discard_stream(): half-close the request
+        # generator, then cancel the still-open bidirectional RPC.
+        request_q.put(None)
+        assert call.cancel()
+
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline:
+            if (ledger.settle_calls
+                    and ledger.settle_calls[-1][0].get("final")):
+                break
+            time.sleep(0.01)
+        assert ledger.settle_calls
+        settled = ledger.settle_calls[-1][0]
+        assert settled["final"] is True
+        assert settled["termination"] == "cancelled"
+        stderr = capsys.readouterr().err
+        assert stderr == "[inference] client cancelled stream\n"
+        assert "Traceback" not in stderr
+    finally:
+        request_generator_can_close.set()
+        channel.close()
+        server.stop(grace=0).wait()
+        manager.store.close()
 
 
 def test_paid_stream_genuine_daemon_exception_keeps_traceback_and_daemon_error(
@@ -611,7 +684,8 @@ def test_paid_stream_non_cancelled_iterator_rpc_error_is_daemon_error(
 
     responses = list(servicer.Inference(
         _rpc_error_after(
-            _step(), grpc.StatusCode.INTERNAL, "request stream failed"),
+            _step(), _CodedIteratorRpcError(
+                grpc.StatusCode.INTERNAL, "request stream failed")),
         context))
     settled = [receipt for receipt, _signature in ledger.settle_calls]
     stderr = capsys.readouterr().err
@@ -621,7 +695,7 @@ def test_paid_stream_non_cancelled_iterator_rpc_error_is_daemon_error(
     assert settled[-1]["termination"] == "daemon_error"
     assert context._code == grpc.StatusCode.INTERNAL
     assert "Traceback (most recent call last):" in stderr
-    assert "_IteratorRpcError: request stream failed" in stderr
+    assert "_CodedIteratorRpcError: request stream failed" in stderr
     manager.store.close()
 
 

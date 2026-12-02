@@ -3527,7 +3527,13 @@ class WorkerServicer(pb_grpc.NakshatraServicer):
                 iterator_code = tagged.error.code()
             except Exception:
                 iterator_code = None
-            if iterator_code == grpc.StatusCode.CANCELLED:
+            iterator_cancelled = iterator_code == grpc.StatusCode.CANCELLED
+            if iterator_code is None:
+                try:
+                    iterator_cancelled = not context.is_active()
+                except Exception:
+                    iterator_cancelled = False
+            if iterator_cancelled:
                 paid_termination = "cancelled"
                 sys.stderr.write("[inference] client cancelled stream\n")
                 return
