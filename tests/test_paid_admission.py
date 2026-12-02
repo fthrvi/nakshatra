@@ -503,6 +503,80 @@ def test_paid_stream_meters_prompt_and_output_and_finalizes(tmp_path):
     manager.store.close()
 
 
+class _ClientCancelledRpcError(grpc.RpcError):
+    pass
+
+
+def _cancel_after(step):
+    yield step
+    raise _ClientCancelledRpcError()
+
+
+def test_paid_stream_client_cancel_after_response_is_not_a_daemon_error(
+        tmp_path, capsys):
+    servicer, _daemon, manager, ledger = _servicer(tmp_path)
+
+    responses = list(servicer.Inference(
+        _cancel_after(_step()), _Context()))
+    settled = [receipt for receipt, _signature in ledger.settle_calls]
+    stderr = capsys.readouterr().err
+
+    assert [list(response.token_ids.ids) for response in responses] == [[42]]
+    assert settled[-1]["final"] is True
+    assert settled[-1]["termination"] == "cancelled"
+    assert stderr == "[inference] client cancelled stream\n"
+    assert "Traceback" not in stderr
+    manager.store.close()
+
+
+def test_paid_stream_genuine_daemon_exception_keeps_traceback_and_daemon_error(
+        tmp_path, capsys):
+    # Exercise the neighbouring client-cancel path in the same capture so this
+    # regression also proves that the traceback below belongs only to the real
+    # daemon failure, not to normal client teardown.
+    cancelled = tmp_path / "cancelled"
+    cancelled.mkdir()
+    cancel_servicer, _daemon, cancel_manager, cancel_ledger = _servicer(cancelled)
+    list(cancel_servicer.Inference(_cancel_after(_step()), _Context()))
+
+    class FailSecondCallDaemon(_Daemon):
+        def call(self, cmd, n_tokens, payload, start_pos=0, flags=0):
+            if self.calls:
+                raise RuntimeError("simulated daemon crash")
+            return super().call(cmd, n_tokens, payload, start_pos, flags)
+
+    failed = tmp_path / "failed"
+    failed.mkdir()
+    manager, ledger, _private, _public = _manager(failed)
+    daemon = FailSecondCallDaemon()
+    servicer = worker.WorkerServicer(
+        daemon, "last", 0, 4, MODEL, paid_admission=manager,
+        refuse_unregistered_peers=False, refuse_unpinned_peers=False)
+    servicer._check_grpc_auth = lambda *_args, **_kwargs: (
+        worker.AuthenticatedKeyId(PAYER, grpc_auth.ROLE_CONSUMER))
+    second = pb.InferenceStep(
+        session_id="paid-session", step_id="step-1", prefix_length=3)
+    second.token_ids.ids.append(42)
+    context = _Context()
+
+    responses = list(servicer.Inference(iter([_step(), second]), context))
+    cancel_settled = [
+        receipt for receipt, _signature in cancel_ledger.settle_calls]
+    settled = [receipt for receipt, _signature in ledger.settle_calls]
+    stderr = capsys.readouterr().err
+
+    assert [list(response.token_ids.ids) for response in responses] == [[42]]
+    assert cancel_settled[-1]["termination"] == "cancelled"
+    assert settled[-1]["final"] is True
+    assert settled[-1]["termination"] == "daemon_error"
+    assert context._code == grpc.StatusCode.INTERNAL
+    assert stderr.count("[inference] client cancelled stream\n") == 1
+    assert stderr.count("Traceback (most recent call last):") == 1
+    assert "RuntimeError: simulated daemon crash" in stderr
+    cancel_manager.store.close()
+    manager.store.close()
+
+
 @pytest.mark.parametrize("mode", ["first", "middle", "last", "solo"])
 def test_prefill_meters_first_emitted_token_on_every_stage(tmp_path, mode):
     manager, _ledger, _private, _public = _manager(tmp_path)

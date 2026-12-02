@@ -600,6 +600,14 @@ def validate_local_dev_fetch_policy(*, local_dev: bool, skip_sha256: bool,
             "localhost, or a literal loopback address")
 
 
+class _RequestIteratorRpcError(Exception):
+    """A gRPC failure raised while reading the client's request stream."""
+
+    def __init__(self, error):
+        super().__init__(str(error))
+        self.error = error
+
+
 def _iter_with_idle_timeout(it, idle_seconds):
     """Phase A2 — wrap a blocking iterator with a per-step idle deadline.
 
@@ -619,6 +627,12 @@ def _iter_with_idle_timeout(it, idle_seconds):
         try:
             for item in it:
                 q.put(item)
+        except grpc.RpcError as e:
+            # Keep the source of this RpcError: failures from the inbound
+            # request iterator mean the client stream went away, while a
+            # RpcError raised elsewhere in Inference may be a real peer fault.
+            q.put((err_tag, _RequestIteratorRpcError(e)))
+            return
         except Exception as e:
             q.put((err_tag, e))
             return
@@ -1795,6 +1809,20 @@ def _grpc_call_aborted(context) -> bool:
     """True iff this call already ended via context.abort() (a status code is set). Older grpc lacks code()."""
     try:
         return context.code() is not None
+    except Exception:
+        return False
+
+
+def _grpc_context_cancelled(context) -> bool:
+    """True iff gRPC says the client cancelled or the call is no longer active."""
+    try:
+        code = context.code()
+    except Exception:
+        code = None
+    if code is not None:
+        return code == grpc.StatusCode.CANCELLED
+    try:
+        return context.is_active() is False
     except Exception:
         return False
 
@@ -3507,7 +3535,15 @@ class WorkerServicer(pb_grpc.NakshatraServicer):
             context.set_code(grpc.StatusCode.DEADLINE_EXCEEDED)
             context.set_details(str(e))
             return
+        except _RequestIteratorRpcError:
+            paid_termination = "cancelled"
+            sys.stderr.write("[inference] client cancelled stream\n")
+            return
         except Exception as e:
+            if _grpc_context_cancelled(context):
+                paid_termination = "cancelled"
+                sys.stderr.write("[inference] client cancelled stream\n")
+                return
             paid_termination = "daemon_error"
             # context.abort() signals by raising a bare Exception AFTER it set the status. Rewriting that into INTERNAL
             # threw away UNAUTHENTICATED/UNAVAILABLE and left the client an unactionable "Inference stream error: ".
