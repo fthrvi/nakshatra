@@ -542,6 +542,99 @@ def test_attempt_book_rejects_non_closed_error_code(tmp_path):
             book.resolve(attempt_id, "failed", 2_000, "Bearer SECRET-TOKEN")
 
 
+@pytest.mark.parametrize("message", [
+    "channel account does not exist",
+    f"account does not exist: {CHANNEL}",
+])
+def test_missing_channel_account_has_distinct_error_code(message):
+    assert pay_redeemer.payment_error_code(
+        pay_voucher.VoucherError(message)) == "channel-account-missing"
+
+
+def test_missing_channel_account_log_is_rate_limited_across_cycles(tmp_path):
+    class MissingRpc(Rpc):
+        reads = 0
+
+        def read_channel(self, channel, program):
+            assert (channel, program) == (CHANNEL, PROGRAM)
+            self.reads += 1
+            raise pay_voucher.VoucherError(f"account does not exist: {channel}")
+
+    rpc = MissingRpc(tmp_path / "redeems.sqlite")
+    messages = []
+
+    first = run(tmp_path, rpc, log=messages.append)
+    second = run(tmp_path, rpc, log=messages.append)
+
+    assert first["skipped"] == second["skipped"] == 1
+    assert rpc.reads == 2
+    missing_logs = [message for message in messages
+                    if "finalized channel unavailable" in message]
+    assert missing_logs == [
+        f"skip {CHANNEL}: finalized channel unavailable "
+        "(channel-account-missing); voucher retained"
+    ]
+
+
+def test_unproven_missing_channel_is_rechecked_and_voucher_retained(tmp_path):
+    store = _worker_store(tmp_path, total=110, redeemed=100)
+
+    class MissingRpc(Rpc):
+        reads = 0
+
+        def read_channel(self, channel, program):
+            assert (channel, program) == (CHANNEL, PROGRAM)
+            self.reads += 1
+            raise pay_voucher.VoucherError("channel account does not exist")
+
+    rpc = MissingRpc(tmp_path / "redeems.sqlite")
+    messages = []
+    try:
+        results = [pay_redeemer.run_redeemer(
+            store=store, rpc=rpc, wallet=WALLET, program=PROGRAM, mint=MINT,
+            attempts_path=tmp_path / "redeems.sqlite",
+            lock_path=tmp_path / "redeem.lock", log=messages.append)
+            for _cycle in range(2)]
+    finally:
+        store.close()
+
+    assert rpc.reads == 2
+    assert [result["skipped"] for result in results] == [1, 1]
+    assert sum("channel-account-missing" in message for message in messages) == 1
+
+
+def test_proven_satisfied_missing_channel_is_retired_in_memory(tmp_path):
+    store = _worker_store(tmp_path, total=100, redeemed=100)
+
+    class MissingRpc(Rpc):
+        reads = 0
+
+        def read_channel(self, channel, program):
+            assert (channel, program) == (CHANNEL, PROGRAM)
+            self.reads += 1
+            raise pay_voucher.VoucherError("channel account does not exist")
+
+    rpc = MissingRpc(tmp_path / "redeems.sqlite")
+    messages = []
+    try:
+        first = pay_redeemer.run_redeemer(
+            store=store, rpc=rpc, wallet=WALLET, program=PROGRAM, mint=MINT,
+            attempts_path=tmp_path / "redeems.sqlite",
+            lock_path=tmp_path / "redeem.lock", log=messages.append)
+        second = pay_redeemer.run_redeemer(
+            store=store, rpc=rpc, wallet=WALLET, program=PROGRAM, mint=MINT,
+            attempts_path=tmp_path / "redeems.sqlite",
+            lock_path=tmp_path / "redeem.lock", log=messages.append)
+    finally:
+        store.close()
+
+    assert rpc.reads == 1
+    assert first["examined"] == 1 and first["skipped"] == 1
+    assert second["examined"] == 0 and second["skipped"] == 0
+    assert any("channel-account-missing" in message and "retired" in message
+               for message in messages)
+
+
 @pytest.mark.parametrize(("failure", "expected"), [
     ("refused", "send-refused"),
     ("timeout", "rpc-unavailable"),

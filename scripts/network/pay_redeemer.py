@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import time
 from pathlib import Path
 from typing import Callable, Iterable
 
@@ -20,8 +21,12 @@ from network.pay_wallet import load_wallet_identity
 DEFAULT_THRESHOLD = 1_000_000
 DEFAULT_MAX_AGE_S = 24 * 60 * 60
 _ATTEMPT_ERROR_CODES = {
-    "", "finalized-error", "rpc-unavailable", "send-refused", "status-unknown",
+    "", "channel-account-missing", "finalized-error", "rpc-unavailable",
+    "send-refused", "status-unknown",
 }
+_MISSING_ACCOUNT_LOG_INTERVAL_S = 60 * 60
+_missing_account_log_state: dict[tuple[str, str], tuple[tuple, float]] = {}
+_retired_missing_channels: dict[tuple[str, str], tuple] = {}
 
 
 def payment_error_code(exc: BaseException) -> str:
@@ -38,6 +43,10 @@ def payment_error_code(exc: BaseException) -> str:
         current = current.__cause__ or current.__context__
 
     combined = " ".join(detail for _failure, detail in failures)
+    if any(isinstance(failure, pay_voucher.VoucherError)
+           and _missing_channel_account(failure)
+           for failure, _detail in failures):
+        return "channel-account-missing"
     if any(isinstance(failure, pay_chain.TransactionDefiniteFailure)
            for failure, _detail in failures):
         return "finalized-error" if "finalized" in combined else "send-refused"
@@ -105,6 +114,17 @@ class AttemptBook:
             (key,)).fetchone()
         return (0, 0) if row is None else (
             int(row["first_voucher_chain"]), int(row["last_redeem_chain"]))
+
+    def proves_voucher_satisfied(self, channel: str, total: int) -> bool:
+        """Whether finalized local attempts prove this voucher cannot be owed."""
+        key = pay_chain.pubkey_text(channel, "channel")
+        amount = _positive(total, "voucher total", allow_zero=True)
+        rows = self._db.execute(
+            "SELECT kind,total FROM attempts WHERE channel=? "
+            "AND resolution='succeeded' AND kind IN ('redeem','finalize')",
+            (key,)).fetchall()
+        return any(row["kind"] == "finalize"
+                   or int(row["total"]) >= amount for row in rows)
 
     def record(self, *, channel: str, kind: str, signature: str, blockhash: str,
                last_valid_block_height: int, chain_now: int, total: int = 0) -> int:
@@ -217,6 +237,21 @@ def _missing_channel_account(exc: Exception) -> bool:
     message = str(exc)
     return (message == "channel account does not exist"
             or message.startswith("account does not exist:"))
+
+
+def _voucher_state(voucher: pay_voucher.VoucherRecord) -> tuple:
+    return (voucher.program, int(voucher.total), int(voucher.redeemed),
+            int(voucher.close_at))
+
+
+def _missing_log_due(key: tuple[str, str], state: tuple) -> bool:
+    now = time.monotonic()
+    previous = _missing_account_log_state.get(key)
+    if (previous is not None and previous[0] == state
+            and now - previous[1] < _MISSING_ACCOUNT_LOG_INTERVAL_S):
+        return False
+    _missing_account_log_state[key] = (state, now)
+    return True
 
 
 def _signer_for(voucher: pay_voucher.VoucherRecord, channel: pay_voucher.ChannelAccount,
@@ -463,6 +498,13 @@ def run_redeemer(*, store: pay_voucher.WorkerVoucherStore | None = None,
                 vouchers = by_channel[voucher.channel][1]
                 if wanted is not None and voucher.channel != wanted:
                     continue
+                memory_key = (str(attempts.path.resolve()), voucher.channel)
+                voucher_state = _voucher_state(voucher)
+                retired_state = _retired_missing_channels.get(memory_key)
+                if retired_state == voucher_state:
+                    continue
+                if retired_state is not None:
+                    _retired_missing_channels.pop(memory_key, None)
                 result["examined"] += 1
                 if voucher.program != configured_program:
                     log(f"skip {voucher.channel}: voucher program is not NAK_PAY_PROGRAM")
@@ -475,6 +517,29 @@ def run_redeemer(*, store: pay_voucher.WorkerVoucherStore | None = None,
                     continue
                 try:
                     state = rpc.read_channel(voucher.channel, configured_program)
+                except pay_voucher.VoucherError as exc:
+                    if _missing_channel_account(exc):
+                        proven_done = (voucher.total <= voucher.redeemed
+                                       or attempts.proves_voucher_satisfied(
+                                           voucher.channel, voucher.total))
+                        observation = (voucher_state, proven_done)
+                        if _missing_log_due(memory_key, observation):
+                            suffix = (
+                                "; local durable state proves voucher satisfied; "
+                                "retired in memory"
+                                if proven_done else "; voucher retained")
+                            log(f"skip {voucher.channel}: finalized channel unavailable "
+                                f"({payment_error_code(exc)}){suffix}")
+                        if proven_done:
+                            _retired_missing_channels[memory_key] = voucher_state
+                    else:
+                        _missing_account_log_state.pop(memory_key, None)
+                        log(f"skip {voucher.channel}: finalized channel unavailable "
+                            f"({payment_error_code(exc)})")
+                    result["skipped"] += 1
+                    continue
+                _missing_account_log_state.pop(memory_key, None)
+                try:
                     owner = rpc.read_escrow_owner(state.escrow, configured_program)
                 except pay_voucher.VoucherError as exc:
                     log(f"skip {voucher.channel}: finalized channel unavailable "
