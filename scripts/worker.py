@@ -1806,23 +1806,10 @@ IDEM_BYTES_PER_ENTRY = 10 * 1024
 
 
 def _grpc_call_aborted(context) -> bool:
-    """True iff this call already ended via context.abort() (a status code is set). Older grpc lacks code()."""
-    try:
-        return context.code() is not None
-    except Exception:
-        return False
-
-
-def _grpc_context_cancelled(context) -> bool:
-    """True iff gRPC says the client cancelled or the call is no longer active."""
+    """True iff this call already ended via a non-cancellation context.abort()."""
     try:
         code = context.code()
-    except Exception:
-        code = None
-    if code is not None:
-        return code == grpc.StatusCode.CANCELLED
-    try:
-        return context.is_active() is False
+        return code is not None and code != grpc.StatusCode.CANCELLED
     except Exception:
         return False
 
@@ -3535,15 +3522,28 @@ class WorkerServicer(pb_grpc.NakshatraServicer):
             context.set_code(grpc.StatusCode.DEADLINE_EXCEEDED)
             context.set_details(str(e))
             return
-        except _RequestIteratorRpcError:
-            paid_termination = "cancelled"
-            sys.stderr.write("[inference] client cancelled stream\n")
-            return
-        except Exception as e:
-            if _grpc_context_cancelled(context):
+        except _RequestIteratorRpcError as tagged:
+            try:
+                iterator_code = tagged.error.code()
+            except Exception:
+                iterator_code = None
+            if iterator_code == grpc.StatusCode.CANCELLED:
                 paid_termination = "cancelled"
                 sys.stderr.write("[inference] client cancelled stream\n")
                 return
+            paid_termination = "daemon_error"
+            import traceback
+            iterator_traceback = "".join(traceback.format_exception(
+                type(tagged.error), tagged.error, tagged.error.__traceback__))
+            sys.stderr.write(
+                f"[inference] stream aborted: {type(tagged.error).__name__}: "
+                f"{tagged.error}\n{iterator_traceback}")
+            context.set_code(grpc.StatusCode.INTERNAL)
+            context.set_details(
+                "Inference stream error: "
+                f"{type(tagged.error).__name__}: {tagged.error}")
+            return
+        except Exception as e:
             paid_termination = "daemon_error"
             # context.abort() signals by raising a bare Exception AFTER it set the status. Rewriting that into INTERNAL
             # threw away UNAUTHENTICATED/UNAVAILABLE and left the client an unactionable "Inference stream error: ".
