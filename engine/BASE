@@ -3,4 +3,4 @@
 UPSTREAM=https://github.com/ggml-org/llama.cpp
 COMMIT=c3e91d61a262592ee475a3f8fd4c48253a0e4432
 TAG=none-master-2026-12-04   # b9992 was 6eddde06; qwen4exp needs this newer upstream
-TREE=d1e63c8984c8f1a975a7c27b13edfcfdcbaa4650
+TREE=607d3c6838eec0e144bedf7a983419bea1d014c4

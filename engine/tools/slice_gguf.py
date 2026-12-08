@@ -12,7 +12,8 @@ which the patched loader (src/llama-model.cpp load_tensors) reads to build only 
 
 What a slice keeps is decided per ARCHITECTURE, because the top-level tensors are not the same everywhere:
 
-  token_embd.weight            first slice (and the last slice when the head is tied to it)
+  token_embd.weight            first slice (and the last slice when the head is tied to it, as its head only:
+                               has_token_embd=false there, only the slice starting at layer 0 takes tokens)
   output.weight, output_norm   last slice
   output_hc_*                  last slice            (qwen4exp: the final hyper-connection mixer IS its output norm)
   per_layer_token_embd.weight  the slice that owns a PLE layer  (qwen4exp: layer 1, so always the first slice;
@@ -79,7 +80,11 @@ def main():
     names = {t.name for _, t in tensors}
     tied = "output.weight" not in names      # the head reuses token_embd, so the last slice must carry it
     has_lm = end == n_layer
-    has_embd = start == 0 or (tied and has_lm)
+    # two different questions: does the slice CARRY token_embd (first slice; the last one too when the
+    # head is tied to it), and does it TAKE TOKENS (only the slice that starts at layer 0). The KV
+    # nakshatra.has_token_embd answers the second; a tied last slice carries the tensor as its head only.
+    takes_tokens = start == 0
+    carries_embd = takes_tokens or (tied and has_lm)
     ple_layers = kv(r0, f"{arch}.ple.layers", []) or []
     owns_ple = any(start <= int(i) < end for i in ple_layers)
 
@@ -88,7 +93,7 @@ def main():
         if m:
             return start <= int(m.group(1)) < end
         if name == "token_embd.weight":
-            return has_embd
+            return carries_embd
         if name in ("output.weight", "output_norm.weight") or name.startswith("output_hc_"):
             return has_lm
         if name == "per_layer_token_embd.weight":
@@ -101,7 +106,7 @@ def main():
     dropped = len(tensors) - len(kept)
     nbytes = sum(t.n_bytes for _, t in kept)
     print(f"[slice] {arch}: trunk {n_layer} layers (+{n_nextn} MTP), keeping [{start},{end})  "
-          f"embd={has_embd} lm_head={has_lm} ple={owns_ple}")
+          f"takes_tokens={takes_tokens} carries_embd={carries_embd} lm_head={has_lm} ple={owns_ple}")
     print(f"[slice] tensors: keep {len(kept)}  drop {dropped}  -> {nbytes / 1e9:.2f} GB")
 
     w = GGUFWriter(str(args.dst), arch=arch)
@@ -116,7 +121,7 @@ def main():
             w.add_key_value(name, val, main_type)
     w.add_uint32("nakshatra.layer_range_start", start)
     w.add_uint32("nakshatra.layer_range_end", end)
-    w.add_bool("nakshatra.has_token_embd", has_embd)
+    w.add_bool("nakshatra.has_token_embd", takes_tokens)
     w.add_bool("nakshatra.has_lm_head", has_lm)
 
     for _, t in kept:

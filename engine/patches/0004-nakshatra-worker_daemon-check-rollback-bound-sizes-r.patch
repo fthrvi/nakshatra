@@ -1,0 +1,170 @@
+From a9753f1846597f40989928be37b9e0c81c52fea7 Mon Sep 17 00:00:00 2001
+From: Bishwanath Bastola <bishwa.bastola123@gmail.com>
+Date: Tue, 8 Dec 2026 07:55:57 -0700
+Subject: [PATCH 4/4] nakshatra worker_daemon: check rollback, bound sizes,
+ refuse cmd=5 on recurrent/hybrid
+
+kv_rollback() checks llama_memory_seq_rm (recurrent/SSM memory can refuse a rewind; the daemon now answers
+status 1 instead of trimming attention KV while SSM/PLE-conv state stays ahead). Embedding payload size in
+size_t, n_tokens bounded by n_ctx, realloc checked, payload capped at 256 MiB (drained, status 1) with
+bad_alloc caught. cmd=5 (EAGLE scratch sequence) refused with status 3 on recurrent/hybrid models.
+---
+ examples/nakshatra-spike/worker_daemon.cpp | 72 +++++++++++++++++++---
+ 1 file changed, 62 insertions(+), 10 deletions(-)
+
+diff --git a/examples/nakshatra-spike/worker_daemon.cpp b/examples/nakshatra-spike/worker_daemon.cpp
+index f93746a1..8d15e098 100644
+--- a/examples/nakshatra-spike/worker_daemon.cpp
++++ b/examples/nakshatra-spike/worker_daemon.cpp
+@@ -67,6 +67,7 @@
+ #include <cstdlib>
+ #include <cstring>
+ #include <ctime>
++#include <new>
+ #include <string>
+ #include <vector>
+ #include <unistd.h>
+@@ -202,7 +203,21 @@ static int write_all_fd(int fd, const void* buf, size_t n) {
+ 
+ // Read one full request frame. In stdio mode: 5 u32 header reads
+ // followed by a payload read. In shm mode: one framed read off the
+-// request ring. Returns 0 on success, -1 on EOF / error.
++// request ring. Returns 0 on success, -1 on EOF / error, 1 when the frame was
++// read and DISCARDED because its payload is over the cap (or could not be allocated):
++// the caller answers status 1 and the stream stays in sync.
++static const uint32_t MAX_PAYLOAD_BYTES = 256u << 20;   // 256 MiB: far above any real hidden-state chunk
++
++static int drain_fd(int fd, size_t n) {
++    uint8_t buf[65536];
++    while (n > 0) {
++        size_t k = n < sizeof(buf) ? n : sizeof(buf);
++        if (read_all_fd(fd, buf, k) != 0) return -1;
++        n -= k;
++    }
++    return 0;
++}
++
+ static int read_request(uint32_t& cmd, uint32_t& n_tokens,
+                           uint32_t& start_pos, uint32_t& flags,
+                           std::vector<uint8_t>& payload) {
+@@ -230,7 +245,9 @@ static int read_request(uint32_t& cmd, uint32_t& n_tokens,
+                     payload_bytes, frame.size() - 20);
+             return -1;
+         }
+-        payload.assign(frame.begin() + 20, frame.end());
++        if (payload_bytes > MAX_PAYLOAD_BYTES) { payload.clear(); return 1; }
++        try { payload.assign(frame.begin() + 20, frame.end()); }
++        catch (const std::bad_alloc&) { payload.clear(); return 1; }
+         return 0;
+     }
+     // Stdio path — unchanged from the pre-A.3 daemon.
+@@ -240,7 +257,15 @@ static int read_request(uint32_t& cmd, uint32_t& n_tokens,
+     if (read_all_fd(0, &start_pos,     4) != 0) return -1;
+     if (read_all_fd(0, &flags,         4) != 0) return -1;
+     if (read_all_fd(0, &payload_bytes, 4) != 0) return -1;
+-    payload.resize(payload_bytes);
++    if (payload_bytes > MAX_PAYLOAD_BYTES) {
++        payload.clear();
++        return drain_fd(0, payload_bytes) == 0 ? 1 : -1;
++    }
++    try { payload.resize(payload_bytes); }
++    catch (const std::bad_alloc&) {
++        payload.clear();
++        return drain_fd(0, payload_bytes) == 0 ? 1 : -1;
++    }
+     if (payload_bytes > 0 &&
+         read_all_fd(0, payload.data(), payload_bytes) != 0) {
+         return -1;
+@@ -272,6 +297,16 @@ static void send_response(uint32_t status, const void* payload,
+     fflush(stdout);
+ }
+ 
++// Roll sequence `seq` back so its next position is `start_pos`. A no-op (nothing at or past start_pos)
++// is success. A REAL rollback can be refused by recurrent / hybrid memory (state snapshots exhausted, a
++// rollback already pending, or none kept): attention KV would then be trimmed while the SSM / conv
++// state stays ahead, which decodes plausible wrong text. So the result is checked and surfaced.
++static bool kv_rollback(llama_context* ctx, llama_seq_id seq, uint32_t start_pos) {
++    llama_memory_t mem = llama_get_memory(ctx);
++    if (llama_memory_seq_pos_max(mem, seq) < (llama_pos) start_pos) return true;
++    return llama_memory_seq_rm(mem, seq, (llama_pos) start_pos, -1);
++}
++
+ // 2026-05-30 Phase B — compile-time version stamping for cluster-wide
+ // version-lock. CMake passes -DNAKSHATRA_FABRIC_SHA + -D...BUILD_HOST
+ // at build time; daemon prints them on --version. scripts/smoke_
+@@ -438,7 +473,9 @@ int main(int argc, char ** argv) {
+         uint32_t cmd, n_tokens, start_pos, flags;
+         std::vector<uint8_t> payload;
+         uint64_t t_recv_start = timing_on ? now_ns() : 0;
+-        if (read_request(cmd, n_tokens, start_pos, flags, payload) != 0) break;
++        const int rr = read_request(cmd, n_tokens, start_pos, flags, payload);
++        if (rr < 0) break;
++        if (rr == 1) { send_response(1, nullptr, 0); continue; }   // oversize / unallocatable payload
+         uint64_t t_recv_done = timing_on ? now_ns() : 0;
+         uint32_t payload_bytes = (uint32_t)payload.size();
+ 
+@@ -490,7 +527,7 @@ int main(int argc, char ** argv) {
+             if (payload_bytes != sizeof(uint32_t)) { send_response(2, nullptr, 0); continue; }
+             uint32_t n_keep;
+             std::memcpy(&n_keep, payload.data(), 4);
+-            llama_memory_seq_rm(llama_get_memory(ctx), 0, (llama_pos)n_keep, -1);
++            if (!kv_rollback(ctx, 0, n_keep)) { send_response(1, nullptr, 0); continue; }
+             send_response(0, nullptr, 0);
+             continue;
+         }
+@@ -509,6 +546,16 @@ int main(int argc, char ** argv) {
+             continue;
+         }
+ 
++        // cmd=5 isolates the draft on a scratch sequence; recurrent / hybrid memory cannot do that
++        // (its state is per sequence slot and the scratch rewind is not supported). Refuse, do not guess.
++        if (cmd == 5 && (llama_model_is_recurrent(model) || llama_model_is_hybrid(model))) {
++            send_response(3, nullptr, 0); continue;
++        }
++        // a batch is bounded by the context it was loaded with
++        if ((cmd == 1 || cmd == 2 || cmd == 5) && (n_tokens == 0 || n_tokens > (uint32_t) n_ctx)) {
++            send_response(2, nullptr, 0); continue;
++        }
++
+         int rc = -1;
+         // Streaming KV reuse: skip the clear when caller asserts keep_kv.
+         // First step in a session always sends keep_kv=false (cold prefill);
+@@ -536,7 +583,10 @@ int main(int argc, char ** argv) {
+             // On a normal keep_kv decode start_pos == current KV length, so the
+             // seq_rm is a no-op; only after a partial-accept (start_pos = n_keep <
+             // KV length) does it trim. cmd=4 remains for explicit/legacy callers.
+-            llama_memory_seq_rm(llama_get_memory(ctx), 0, (llama_pos)start_pos, -1);
++            if (!kv_rollback(ctx, 0, start_pos)) {
++                fprintf(stderr, "[daemon] refusing rollback to %u: this memory cannot rewind that far\n", start_pos);
++                send_response(1, nullptr, 0); continue;
++            }
+         }
+ 
+         uint64_t t_decode_start = 0, t_decode_done = 0;
+@@ -573,9 +623,9 @@ int main(int argc, char ** argv) {
+         } else if (cmd == 2) {
+             // EMBD_DECODE (flag 0x8 = quantized int8 input from previous worker)
+             const bool quant_in = (flags & 0x8) != 0;
+-            const uint32_t need = quant_in
+-                ? (uint32_t)((size_t)n_tokens * qrow_bytes(n_embd_in))
+-                : n_tokens * (uint32_t)n_embd_in * sizeof(float);
++            const size_t need = quant_in
++                ? (size_t)n_tokens * qrow_bytes(n_embd_in)
++                : (size_t)n_tokens * (size_t)n_embd_in * sizeof(float);
+             if (payload_bytes != need) {
+                 send_response(2, nullptr, 0); continue;
+             }
+@@ -589,7 +639,9 @@ int main(int argc, char ** argv) {
+             const enum llama_rope_type rt = llama_model_rope_type(model);
+             const uint32_t n_pos = (rt == LLAMA_ROPE_TYPE_MROPE || rt == LLAMA_ROPE_TYPE_IMROPE) ? 4 : 1;
+             if (n_pos > 1) {
+-                batch.pos = (llama_pos *) realloc(batch.pos, sizeof(llama_pos) * n_tokens * n_pos);
++                llama_pos * np = (llama_pos *) realloc(batch.pos, sizeof(llama_pos) * (size_t) n_tokens * n_pos);
++                if (!np) { llama_batch_free(batch); send_response(1, nullptr, 0); continue; }
++                batch.pos = np;
+             }
+             for (uint32_t i = 0; i < n_tokens; ++i) {
+                 for (uint32_t j = 0; j < n_pos; ++j) {
+-- 
+2.43.0
+
