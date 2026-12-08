@@ -1,0 +1,417 @@
+From 60a73eebe0d30effb46d27c15c8cc94753fe7e4d Mon Sep 17 00:00:00 2001
+From: Bishwanath Bastola <bishwa.bastola123@gmail.com>
+Date: Tue, 8 Dec 2026 07:26:33 -0700
+Subject: [PATCH 3/3] nakshatra: qwen4exp partial-load/forward (+ daemon: wide
+ hidden, M-RoPE embd positions, return_logits)
+
+Slice-aware qwen4exp: load/graph only layers [start,end); the hc-wide residual (n_embd*hc) crosses
+a boundary; PLE (layer 1) is computed from token ids on the first slice so nothing PLE-related
+crosses. Cache rows only for owned layers; slices with one kind of layer keep their inputs alive.
+Daemon: INFO reports crossing width and the slice range; embd batches of M-RoPE archs carry 4
+section-major positions; flag 0x10 returns raw logits (result_type 5).
+---
+ examples/nakshatra-spike/worker_daemon.cpp |  73 ++++++++---
+ src/llama-model.cpp                        |  21 ++--
+ src/models/qwen4exp.cpp                    | 133 +++++++++++++++++----
+ 3 files changed, 182 insertions(+), 45 deletions(-)
+
+diff --git a/examples/nakshatra-spike/worker_daemon.cpp b/examples/nakshatra-spike/worker_daemon.cpp
+index 2c7eac89..f93746a1 100644
+--- a/examples/nakshatra-spike/worker_daemon.cpp
++++ b/examples/nakshatra-spike/worker_daemon.cpp
+@@ -19,6 +19,7 @@
+ //                 decode (streaming generation). Tokens are placed in KV
+ //                 cache at positions [start_pos, start_pos + n_tokens).
+ //                 If unset, daemon clears KV first (single-shot prefill).
++//   bit 4 (0x10) = return_logits: last/solo worker answers result_type=5 (raw logits of the final token).
+ //   bit 1 (0x2) = all_logits (speculative verify). If set, request per-position
+ //                 logits for EVERY token in the batch, not just the last. On the
+ //                 LAST worker the response is result_type=2 followed by int32
+@@ -47,6 +48,10 @@
+ //
+ // Response result_type (first 4 bytes of a decode payload):
+ //   0 = hidden[n_tokens*n_embd]   1 = single top_token   2 = top_token[n_tokens]
++//   5 = float32 logits[n_vocab] of the final token (request flag 0x10, last/solo worker only)
++//
++// The width of "hidden" is the model's, not always n_embd: qwen4exp keeps hc=4 parallel residual streams,
++// so what crosses a worker boundary is n_embd*hc floats per token (INFO reports that width).
+ //
+ // Status codes: 0 = ok, 1 = decode error, 2 = wire format error, 3 = arch
+ // not supported.
+@@ -358,6 +363,10 @@ int main(int argc, char ** argv) {
+     llama_model* model = nullptr;
+     llama_context* ctx = nullptr;
+     int n_embd = 0, n_layer = 0, n_vocab = 0;
++    // width of a hidden state entering / leaving this worker. n_embd for every arch whose residual is one
++    // stream; qwen4exp's hyper-connections make it n_embd*hc.
++    int n_embd_in = 0, n_embd_out = 0;
++    int nks_start = 0, nks_end = 0, nks_has_embd = 1, nks_has_lm = 1;
+     const llama_vocab* vocab = nullptr;
+     auto load_mc = [&]() -> int {
+         auto mp = llama_model_default_params();
+@@ -371,7 +380,10 @@ int main(int argc, char ** argv) {
+         cp.n_ctx     = n_ctx;
+         cp.n_batch   = n_ctx;
+         cp.n_seq_max = 2;            // seq 0 = serving/verify, seq 1 = EAGLE draft scratch
+-        cp.embeddings = true;
++        // The hidden state is read back (get_embeddings) only by a worker that hands it on. A head worker of
++        // an arch whose output embedding is not n_embd wide (qwen4exp: n_embd_out = hc*n_embd, but the final
++        // mixer yields n_embd) would have the context read past its t_embd, and needs only logits anyway.
++        cp.embeddings = !(mode_last && llama_model_n_embd_out(model) != llama_model_n_embd(model));
+         cp.cb_eval = eagle_cb_eval;
+         cp.cb_eval_user_data = &g_eagle_cap;
+         if (n_threads > 0) {
+@@ -384,7 +396,19 @@ int main(int argc, char ** argv) {
+             return 3;
+         }
+         n_embd  = llama_model_n_embd(model);
++        n_embd_in  = llama_model_n_embd_inp(model);
++        n_embd_out = llama_model_n_embd_out(model);
+         n_layer = llama_model_n_layer(model);
++        {   // the slice this file carries, as written by the slicer (a whole model has none of these keys)
++            char buf[32];
++            nks_start = 0; nks_end = n_layer; nks_has_embd = 1; nks_has_lm = 1;
++            if (llama_model_meta_val_str(model, "nakshatra.layer_range_start", buf, sizeof(buf)) > 0) nks_start = atoi(buf);
++            if (llama_model_meta_val_str(model, "nakshatra.layer_range_end",   buf, sizeof(buf)) > 0) nks_end   = atoi(buf);
++            if (llama_model_meta_val_str(model, "nakshatra.has_token_embd",    buf, sizeof(buf)) > 0) nks_has_embd = (strcmp(buf, "true") == 0 || buf[0] == '1');
++            else nks_has_embd = nks_start == 0;
++            if (llama_model_meta_val_str(model, "nakshatra.has_lm_head",       buf, sizeof(buf)) > 0) nks_has_lm = (strcmp(buf, "true") == 0 || buf[0] == '1');
++            else nks_has_lm = nks_end >= n_layer;
++        }
+         vocab   = llama_model_get_vocab(model);
+         n_vocab = llama_vocab_n_tokens(vocab);
+         return 0;
+@@ -399,8 +423,8 @@ int main(int argc, char ** argv) {
+     // layers correctly, and we trust the cluster config rather than
+     // round-tripping the metadata. The INFO response surfaces what we know.
+ 
+-    fprintf(stderr, "[daemon] ready: %s n_embd=%d n_layer=%d n_vocab=%d n_ctx=%d n_gpu_layers=%d transport=%s\n",
+-            sub_gguf.c_str(), n_embd, n_layer, n_vocab, n_ctx, n_gpu_layers,
++    fprintf(stderr, "[daemon] ready: %s n_embd=%d n_embd_in=%d n_embd_out=%d layers=[%d,%d) n_layer=%d n_vocab=%d n_ctx=%d n_gpu_layers=%d transport=%s\n",
++            sub_gguf.c_str(), n_embd, n_embd_in, n_embd_out, nks_start, nks_end, n_layer, n_vocab, n_ctx, n_gpu_layers,
+             shm_mode ? "shm" : "stdio");
+ 
+     bool timing_on = fabric_timing_enabled();
+@@ -474,11 +498,12 @@ int main(int argc, char ** argv) {
+         if (cmd == 3) {
+             // INFO
+             int32_t info[6];
+-            info[0] = 0;          // n_layer_start  — not directly accessible from public API
+-            info[1] = n_layer;    // n_layer_end    — same
+-            info[2] = n_embd;
+-            info[3] = 1;          // has_token_embd — assume true; client validates via cluster yaml
+-            info[4] = 1;          // has_lm_head    — same
++            info[0] = nks_start;  // n_layer_start  — from the slice's nakshatra.* metadata (0 for a whole model)
++            info[1] = nks_end;    // n_layer_end
++            // width of the hidden state crossing this worker: what it takes in (last) / hands on (first, middle)
++            info[2] = (mode_first && mode_last) ? n_embd : (mode_last ? n_embd_in : n_embd_out);
++            info[3] = nks_has_embd;
++            info[4] = nks_has_lm;
+             info[5] = n_vocab;
+             send_response(0, info, sizeof(info));
+             continue;
+@@ -549,17 +574,27 @@ int main(int argc, char ** argv) {
+             // EMBD_DECODE (flag 0x8 = quantized int8 input from previous worker)
+             const bool quant_in = (flags & 0x8) != 0;
+             const uint32_t need = quant_in
+-                ? (uint32_t)((size_t)n_tokens * qrow_bytes(n_embd))
+-                : n_tokens * (uint32_t)n_embd * sizeof(float);
++                ? (uint32_t)((size_t)n_tokens * qrow_bytes(n_embd_in))
++                : n_tokens * (uint32_t)n_embd_in * sizeof(float);
+             if (payload_bytes != need) {
+                 send_response(2, nullptr, 0); continue;
+             }
+-            llama_batch batch = llama_batch_init(n_tokens, n_embd, 1);
++            llama_batch batch = llama_batch_init(n_tokens, n_embd_in, 1);
+             batch.n_tokens = n_tokens;
+-            if (quant_in) dequant_hidden_i8(payload.data(), n_tokens, n_embd, batch.embd);
++            if (quant_in) dequant_hidden_i8(payload.data(), n_tokens, n_embd_in, batch.embd);
+             else memcpy(batch.embd, payload.data(), payload_bytes);
++            // An embedding batch of an M-RoPE arch (qwen4exp, qwen3vl...) carries FOUR positions per row,
++            // section-major: pos[j*n_tokens + i]. A token batch carries one and the library expands it to
++            // [p, p, p, 0]; for hidden states we must do that expansion ourselves, or RoPE reads past pos[].
++            const enum llama_rope_type rt = llama_model_rope_type(model);
++            const uint32_t n_pos = (rt == LLAMA_ROPE_TYPE_MROPE || rt == LLAMA_ROPE_TYPE_IMROPE) ? 4 : 1;
++            if (n_pos > 1) {
++                batch.pos = (llama_pos *) realloc(batch.pos, sizeof(llama_pos) * n_tokens * n_pos);
++            }
+             for (uint32_t i = 0; i < n_tokens; ++i) {
+-                batch.pos[i] = (int32_t)(start_pos + i);
++                for (uint32_t j = 0; j < n_pos; ++j) {
++                    batch.pos[j * n_tokens + i] = (j < 3) ? (int32_t)(start_pos + i) : 0;
++                }
+                 batch.n_seq_id[i] = 1;
+                 batch.seq_id[i][0] = 0;
+                 batch.logits[i] = (all_logits || i == n_tokens - 1) ? 1 : 0;
+@@ -638,6 +673,14 @@ int main(int argc, char ** argv) {
+             }
+             if (!ok) { send_response(1, nullptr, 0); continue; }
+             send_response(0, out.data(), (uint32_t)out.size());
++        } else if (mode_last && (flags & 0x10) != 0) {
++            // return_logits: the raw logits of the final token, for sampling and for equivalence checks
++            float* logits = llama_get_logits_ith(ctx, -1);
++            if (!logits) { send_response(1, nullptr, 0); continue; }
++            std::vector<uint8_t> out(4 + (size_t)n_vocab * sizeof(float));
++            *(uint32_t*)out.data() = 5;     // result_type = logits
++            memcpy(out.data() + 4, logits, (size_t)n_vocab * sizeof(float));
++            send_response(0, out.data(), (uint32_t)out.size());
+         } else if (mode_last) {
+             float* logits = llama_get_logits_ith(ctx, -1);
+             if (!logits) { send_response(1, nullptr, 0); continue; }
+@@ -653,14 +696,14 @@ int main(int argc, char ** argv) {
+             if (timing_on) t_get_embd_done = now_ns();
+             if (!hidden) { send_response(1, nullptr, 0); continue; }
+             if ((flags & 0x4) != 0) {       // quant_out: int8-quantize the crossing
+-                std::vector<uint8_t> q; quant_hidden_i8(hidden, n_tokens, n_embd, q);
++                std::vector<uint8_t> q; quant_hidden_i8(hidden, n_tokens, n_embd_out, q);
+                 std::vector<uint8_t> out(4 + q.size());
+                 *(uint32_t*)out.data() = 4;  // result_type = quantized hidden (int8)
+                 memcpy(out.data() + 4, q.data(), q.size());
+                 if (timing_on) t_memcpy_done = now_ns();
+                 send_response(0, out.data(), (uint32_t)out.size());
+             } else {
+-                size_t hbytes = (size_t)n_tokens * (size_t)n_embd * sizeof(float);
++                size_t hbytes = (size_t)n_tokens * (size_t)n_embd_out * sizeof(float);
+                 std::vector<uint8_t> out(4 + hbytes);
+                 *(uint32_t*)out.data() = 0;     // result_type = hidden
+                 memcpy(out.data() + 4, hidden, hbytes);
+diff --git a/src/llama-model.cpp b/src/llama-model.cpp
+index 14eb49a9..1ad0c108 100644
+--- a/src/llama-model.cpp
++++ b/src/llama-model.cpp
+@@ -3465,17 +3465,22 @@ llama_memory_i * llama_model::create_memory(const llama_memory_params & params,
+                         };
+                     } else if (arch == LLM_ARCH_QWEN3NEXT || arch == LLM_ARCH_QWEN35 || arch == LLM_ARCH_QWEN35MOE || arch == LLM_ARCH_CLOVER_MOE || arch == LLM_ARCH_QWEN4EXP || arch == LLM_ARCH_MINIMAX_01 ||
+                                arch == LLM_ARCH_ZONOS3) {
+-                        filter_attn = [&](uint32_t il) {
+-                            return il < hparams.n_layer() && !hparams.is_recr(il);
++                        // NAKSHATRA partial-load: a slice keeps cache rows only for the layers it runs
++                        // (a whole model owns them all)
++                        auto in_slice = [&](uint32_t il) {
++                            return !nks_partial || ((int) il >= nks_layer_start && (int) il < nks_layer_end);
+                         };
+-                        filter_recr = [&](uint32_t il) {
+-                            return il < hparams.n_layer() && hparams.is_recr(il);
++                        filter_attn = [&, in_slice](uint32_t il) {
++                            return il < hparams.n_layer() && !hparams.is_recr(il) && in_slice(il);
++                        };
++                        filter_recr = [&, in_slice](uint32_t il) {
++                            return il < hparams.n_layer() && hparams.is_recr(il) && in_slice(il);
+                         };
+ 
+                         if (arch == LLM_ARCH_QWEN4EXP && hparams.indexer_head_size > 0) {
+                             // QSA runs on the dense-attention layers only
+-                            filter_idx = [&](uint32_t il) {
+-                                return il < hparams.n_layer() && !hparams.is_recr(il);
++                            filter_idx = [&, in_slice](uint32_t il) {
++                                return il < hparams.n_layer() && !hparams.is_recr(il) && in_slice(il);
+                             };
+                         }
+ 
+@@ -4273,7 +4278,9 @@ llama_model_base::nextn_flags_t llama_model_base::nextn_flags(llama_model_loader
+ 
+     // a file without the first trunk layer is MTP-only, a file without the first NextN layer is trunk-only
+     if (hparams.n_layer_nextn > 0) {
+-        if (ml.get_weight(tn(trunk_probe, "weight", 0).str().c_str()) == nullptr) {
++        // NAKSHATRA partial-load: probe the first layer THIS slice owns, so a slice that starts past layer 0
++        // is not mistaken for an MTP-only file (nks_layer_start is 0 for a whole model)
++        if (ml.get_weight(tn(trunk_probe, "weight", nks_layer_start).str().c_str()) == nullptr) {
+             trunk = TENSOR_NOT_REQUIRED;
+         }
+         if (ml.get_weight(tn(LLM_TENSOR_NEXTN_EH_PROJ, "weight", hparams.n_layer()).str().c_str()) == nullptr) {
+diff --git a/src/models/qwen4exp.cpp b/src/models/qwen4exp.cpp
+index e88a12ee..b9e2cca7 100644
+--- a/src/models/qwen4exp.cpp
++++ b/src/models/qwen4exp.cpp
+@@ -183,21 +183,50 @@ void llama_model_qwen4exp::load_arch_tensors(llama_model_loader & ml) {
+     const int trunk_flags = nf.trunk;
+     const int mtp_flags   = nf.mtp;
+ 
+-    tok_embd = create_tensor(tn(LLM_TENSOR_TOKEN_EMBD, "weight"), { n_embd, n_vocab }, 0);
++    // nakshatra partial-load: this slice carries only layers [nks_start, nks_end) + token_embd (first
++    // worker) / the head (last worker). The residual crossing a boundary is the hc-wide stream.
++    const int  nks_start    = this->nks_layer_start;
++    const int  nks_end      = this->nks_layer_end > 0 ? this->nks_layer_end : (int) n_layer;
++    const bool nks_has_embd = this->nks_has_token_embd;
++    const bool nks_has_lm   = this->nks_has_lm_head;
++
++    // PLE embeddings are derived from token ids (and the n-gram of tokens before them) on the slice that
++    // owns the PLE layer, so that slice must also be the one fed tokens: nothing PLE-related crosses a boundary
++    bool nks_own_ple = hparams.ple_n_heads == 0;
++    for (int il = nks_start; il < nks_end; ++il) {
++        if (hparams.is_ple(il)) {
++            nks_own_ple = true;
++            if (!nks_has_embd) {
++                throw std::runtime_error(format("nakshatra: PLE layer %d is in a slice that does not own token_embd; "
++                                                "the first slice must reach past it", il));
++            }
++        }
++    }
++    if (!nks_has_embd) {
++        // a downstream slice is fed the hc-wide residual of the slice before it, not an embedding
++        hparams.n_embd_inp_impl = (uint32_t) hc_dim;
++    }
+ 
+-    // there is no output_norm: the final hyper-connection mixer carries it
+-    // the gammas load as [n_embd, hc] so the grouped norm multiplies them without a graph reshape
+-    hc_head_norm = create_tensor(tn(LLM_TENSOR_HC_HEAD_NORM, "weight"), { n_embd, hc }, trunk_flags | TENSOR_ALLOW_RESHAPE);
+-    hc_head_down = create_tensor(tn(LLM_TENSOR_HC_HEAD_DOWN, "weight"), { hc_dim, hc_lr }, trunk_flags);
+-    hc_head_up   = create_tensor(tn(LLM_TENSOR_HC_HEAD_UP,   "weight"), { hc_lr, hc_dim }, trunk_flags);
++    if (nks_has_embd) {
++        tok_embd = create_tensor(tn(LLM_TENSOR_TOKEN_EMBD, "weight"), { n_embd, n_vocab }, 0);
++    }
+ 
+-    output = create_tensor(tn(LLM_TENSOR_OUTPUT, "weight"), { n_embd, n_vocab }, TENSOR_NOT_REQUIRED);
+-    if (output == NULL) {
+-        output = create_tensor(tn(LLM_TENSOR_TOKEN_EMBD, "weight"), { n_embd, n_vocab }, TENSOR_DUPLICATED);
++    if (nks_has_lm) {
++        // there is no output_norm: the final hyper-connection mixer carries it
++        // the gammas load as [n_embd, hc] so the grouped norm multiplies them without a graph reshape
++        hc_head_norm = create_tensor(tn(LLM_TENSOR_HC_HEAD_NORM, "weight"), { n_embd, hc }, trunk_flags | TENSOR_ALLOW_RESHAPE);
++        hc_head_down = create_tensor(tn(LLM_TENSOR_HC_HEAD_DOWN, "weight"), { hc_dim, hc_lr }, trunk_flags);
++        hc_head_up   = create_tensor(tn(LLM_TENSOR_HC_HEAD_UP,   "weight"), { hc_lr, hc_dim }, trunk_flags);
++
++        output = create_tensor(tn(LLM_TENSOR_OUTPUT, "weight"), { n_embd, n_vocab }, TENSOR_NOT_REQUIRED);
++        if (output == NULL) {
++            output = create_tensor(tn(LLM_TENSOR_TOKEN_EMBD, "weight"), { n_embd, n_vocab },
++                                   nks_has_embd ? TENSOR_DUPLICATED : 0);
++        }
+     }
+ 
+     // flat [ple_head_dim, n_rows] gather target
+-    if (hparams.ple_n_heads > 0) {
++    if (hparams.ple_n_heads > 0 && nks_own_ple) {
+         // the head ranges are what the gather indexes, so they set the minimum row count
+         int64_t ple_rows = 0;
+         for (uint32_t h = 0; h < hparams.ple_n_heads; ++h) {
+@@ -315,12 +344,13 @@ void llama_model_qwen4exp::load_arch_tensors(llama_model_loader & ml) {
+         layer.ffn_down_shexp     = create_tensor(tn(LLM_TENSOR_FFN_DOWN_SHEXP,     "weight", il), { n_ff_shexp, n_embd }, flags);
+     };
+ 
+-    for (int il = 0; il < n_layer; ++il) {
++    for (int il = nks_start; il < nks_end; ++il) {
+         load_block(il, trunk_flags);
+     }
+ 
+     // the MTP block: one full-attention QSA layer fed by [enorm(e) ; hnorm(h)_s] -> eh_proj per hc stream
+-    for (int il = n_layer; il < n_layer_all; ++il) {
++    // (a partial slice never carries it: speculative drafting is not split across workers)
++    for (int il = n_layer; il < n_layer_all && !this->nks_partial; ++il) {
+         load_block(il, mtp_flags);
+ 
+         auto & nextn = layers[il].nextn;
+@@ -475,36 +505,83 @@ llama_model_qwen4exp::graph::graph(const llm_graph_params & params) :
+                 "the indexer cache must track the attention cache cell for cell");
+     }
+ 
++    // NAKSHATRA partial-forward: build only this worker's layer range
++    const int  nks_il_start = model.nks_layer_start;
++    const int  nks_il_end   = model.nks_layer_end > 0 ? model.nks_layer_end : n_layer;
++    const bool nks_embd     = model.nks_has_token_embd;
++    const bool nks_lm       = model.nks_has_lm_head;
++
++    bool own_ple = false;
++    bool own_attn = false;
++    bool own_recr = false;
++    for (int il = nks_il_start; il < nks_il_end; ++il) {
++        own_ple  = own_ple  || hparams.is_ple(il);
++        own_attn = own_attn || !hparams.is_recr(il);
++        own_recr = own_recr || hparams.is_recr(il);
++    }
++
++    // a slice may hold one kind of layer only (e.g. a single recurrent layer): the memory input still
++    // sets both halves, so the half no layer reads has to be allocated all the same
++    if (!own_recr) {
++        ggml_build_forward_expand(gf, inp->get_recr()->s_copy);
++    }
++    if (!own_attn) {
++        auto * ia = inp->get_attn();
++        for (ggml_tensor * t : { ia->self_k_idxs, ia->self_v_idxs, ia->self_attn_mask.raw }) {
++            if (t) {
++                ggml_build_forward_expand(gf, t);
++            }
++        }
++    }
++
+     ggml_tensor * ple_emb = nullptr;
+-    if (hparams.ple_n_heads > 0) {
++    if (hparams.ple_n_heads > 0 && own_ple) {
+         ple_emb = build_inp_ple(mctx_hyb);
+         // make sure ple_emb and build_inp_embd are in the same graph split
+         ggml_build_forward_expand(gf, ple_emb);
+     }
+ 
+-    ggml_tensor * inpL = build_inp_embd(model.tok_embd);
+-    cb(inpL, "model.input_embed", -1);
+-    ggml_build_forward_expand(gf, inpL);
++    ggml_tensor * inpL = nullptr;
++    if (nks_embd) {
++        inpL = build_inp_embd(model.tok_embd);
++        cb(inpL, "model.input_embed", -1);
++        ggml_build_forward_expand(gf, inpL);
++    }
+ 
+     // the QSA layers share one set of k-pool inputs
+     // the CUDA lightning indexer takes 32 or 64 heads, QSA has a few, so it scores with plain ops
+     llm_graph_input_kpool * inp_kpool = nullptr;
+-    if (mctx_idx && hparams.indexer_kpool > 0) {
++    if (mctx_idx && hparams.indexer_kpool > 0 && own_attn) {
+         inp_kpool = build_inp_kpool(mctx_hyb);
+     }
+ 
+     ggml_tensor * inp_pos     = build_inp_pos();
+-    ggml_tensor * inp_out_ids = build_inp_out_ids();
++    ggml_tensor * inp_out_ids = nks_lm ? build_inp_out_ids() : nullptr;
++    if (!own_attn) {
++        // positions are read only by attention (RoPE); keep the input allocated for a slice with none
++        ggml_build_forward_expand(gf, inp_pos);
++    }
+ 
+-    // the wide residual starts as hc identical copies of the embedding
+-    ggml_tensor * res_hc = ggml_repeat_4d(ctx0,
+-            ggml_reshape_3d(ctx0, inpL, n_embd, 1, n_tokens),
+-            n_embd, hc, n_tokens, 1);
++    ggml_tensor * res_hc = nullptr;
++    if (nks_embd) {
++        // the wide residual starts as hc identical copies of the embedding
++        res_hc = ggml_repeat_4d(ctx0,
++                ggml_reshape_3d(ctx0, inpL, n_embd, 1, n_tokens),
++                n_embd, hc, n_tokens, 1);
++    } else {
++        // a downstream worker takes the previous worker's wide residual as its input (ubatch.embd)
++        auto inp_wide = std::make_unique<llm_graph_input_embd>(hparams.n_embd_inp());
++        inp_wide->embd = ggml_new_tensor_2d(ctx0, GGML_TYPE_F32, hparams.n_embd_inp(), n_tokens);
++        cb(inp_wide->embd, "inp_embd", -1);
++        ggml_set_input(inp_wide->embd);
++        res_hc = ggml_reshape_3d(ctx0, inp_wide->embd, n_embd, hc, n_tokens);
++        res->add_input(std::move(inp_wide));
++    }
+     cb(res_hc, "hc_init", -1);
+     // make sure hc_init is in the same graph split as the first layer (-sm tensor)
+     ggml_build_forward_expand(gf, res_hc);
+ 
+-    for (int il = 0; il < n_layer; ++il) {
++    for (int il = nks_il_start; il < nks_il_end; ++il) {
+         if ((size_t) il < cparams.embeddings_layer_inp.size() && cparams.embeddings_layer_inp[il]) {
+             res->t_layer_inp[il] = hc_stream_mean(ctx0, res_hc);
+             cb(res->t_layer_inp[il], "layer_inp", il);
+@@ -562,6 +639,16 @@ llama_model_qwen4exp::graph::graph(const llm_graph_params & params) :
+         cb(res_hc, "l_last", il);
+     }
+ 
++    if (!nks_lm) {
++        // NAKSHATRA partial-forward: first/middle worker. The terminal tensor is the hc-wide residual of
++        // the last layer in range, [n_embd*hc, n_tokens]; the next worker takes it as its input.
++        ggml_tensor * hid = ggml_reshape_2d(ctx0, res_hc, n_embd*hc, res_hc->ne[2]);
++        cb(hid, "result_partial_hidden", -1);
++        res->t_embd = hid;
++        ggml_build_forward_expand(gf, hid);
++        return;
++    }
++
+     // the MTP head reads the hc-wide residual, before the final mixer
+     res->t_h_nextn = ggml_reshape_2d(ctx0, res_hc, n_embd*hc, res_hc->ne[2]);
+     cb(res->t_h_nextn, "h_nextn", -1);
+-- 
+2.43.0
+

@@ -1,7 +1,7 @@
-From 3b160c307f7d11f262f50e7357836303aaa03bd4 Mon Sep 17 00:00:00 2001
+From 1de226d088deb6d68aa6b1a1ec31423a8ec9d5b6 Mon Sep 17 00:00:00 2001
 From: Bishwanath Bastola <bishwa.bastola123@gmail.com>
 Date: Mon, 13 Jul 2026 21:44:54 -0600
-Subject: [PATCH 1/2] =?UTF-8?q?nakshatra:=20engine=20=E2=80=94=20partial-l?=
+Subject: [PATCH 1/3] =?UTF-8?q?nakshatra:=20engine=20=E2=80=94=20partial-l?=
  =?UTF-8?q?oad/forward=20(llama,=20qwen3,=20qwen3moe)=20+=20worker=20daemo?=
  =?UTF-8?q?n?=
 MIME-Version: 1.0
@@ -24,14 +24,14 @@ Claude-Session: https://claude.ai/code/session_012ZuWvcQXZJoP1Xp4h5x335
  examples/nakshatra-spike/spike.cpp            | 210 ++++++
  examples/nakshatra-spike/worker_daemon.cpp    | 714 ++++++++++++++++++
  .../nakshatra-spike/worker_daemon_specdec.cpp | 508 +++++++++++++
- src/llama-graph.cpp                           |  15 +
+ src/llama-graph.cpp                           |  20 +
  src/llama-model-loader.cpp                    |   2 +
  src/llama-model.cpp                           |  22 +
  src/llama-model.h                             |   8 +
  src/models/llama.cpp                          |  68 +-
- src/models/qwen3.cpp                          |  68 +-
+ src/models/qwen3.cpp                          |  72 +-
  src/models/qwen3moe.cpp                       |  66 +-
- 15 files changed, 2235 insertions(+), 62 deletions(-)
+ 15 files changed, 2243 insertions(+), 63 deletions(-)
  create mode 100644 examples/nakshatra-spike/CMakeLists.txt
  create mode 100644 examples/nakshatra-spike/README.md
  create mode 100644 examples/nakshatra-spike/m4_chain.cpp
@@ -2142,14 +2142,19 @@ index 00000000..a33252e6
 +    return 0;
 +}
 diff --git a/src/llama-graph.cpp b/src/llama-graph.cpp
-index c8ecb0a2..93e33459 100644
+index e14fd2a8..dfc9f4f3 100644
 --- a/src/llama-graph.cpp
 +++ b/src/llama-graph.cpp
-@@ -2165,6 +2165,21 @@ ggml_tensor * llm_graph_context::build_inp_embd(ggml_tensor * tok_embd) const {
-     cb(inp->embd, "inp_embd", -1);
-     ggml_set_input(inp->embd);
+@@ -2840,6 +2840,26 @@ ggml_tensor * llm_graph_context::build_inp_embd(ggml_tensor * tok_embd, float to
  
+     const int64_t n_tok_rows = has_mixed ? llm_graph_n_tok_rows(ubatch) : 0;
+ 
++    // NAKSHATRA partial-forward: a worker that does not own token_embd takes the hidden state as input
 +    if (tok_embd == nullptr) {
++        inp->embd = ggml_new_tensor_2d(ctx0, GGML_TYPE_F32, n_embd_inp, ubatch.n_tokens);
++        cb(inp->embd, "inp_embd", -1);
++        ggml_set_input(inp->embd);
++
 +        ggml_tensor * cur = inp->embd;
 +        if (n_embd_inp != n_embd) {
 +            cur = ggml_view_2d(ctx0, cur, n_embd, n_tokens, cur->nb[1], 0);
@@ -2164,16 +2169,16 @@ index c8ecb0a2..93e33459 100644
 +        return cur;
 +    }
 +
-     // select one of the 2 inputs, based on the batch contents
-     // ref: https://github.com/ggml-org/llama.cpp/pull/18550
-     std::array<ggml_tensor *, 2> inps;
+     // we have 3 standard paths to produce the input embeddings for the first layer:
+     // - embd0: extract from the token embeddings weight (`tok_embd`) using the input token ids
+     // - embd1: pass raw embeddings, skipping the `tok_embd`
 diff --git a/src/llama-model-loader.cpp b/src/llama-model-loader.cpp
-index 28f8bb79..d58306c7 100644
+index ca75d583..d8cc1d8f 100644
 --- a/src/llama-model-loader.cpp
 +++ b/src/llama-model-loader.cpp
-@@ -427,6 +427,8 @@ namespace GGUFMeta {
-     template bool llama_model_loader::get_key<float>      (enum llm_kv kid, float & result,       bool required);
+@@ -446,6 +446,8 @@ namespace GGUFMeta {
      template bool llama_model_loader::get_key<uint32_t>   (enum llm_kv kid, uint32_t & result,    bool required);
+     template bool llama_model_loader::get_key<int32_t>    (enum llm_kv kid, int32_t & result,     bool required);
      template bool llama_model_loader::get_key<std::string>(enum llm_kv kid, std::string & result, bool required);
 +    template bool llama_model_loader::get_key<bool>    (const std::string & key, bool & result,     bool required);
 +    template bool llama_model_loader::get_key<uint32_t>(const std::string & key, uint32_t & result, bool required);
@@ -2181,10 +2186,10 @@ index 28f8bb79..d58306c7 100644
      template<>
      bool llama_model_loader::get_key(enum llm_kv kid, enum llama_pooling_type & result, bool required) {
 diff --git a/src/llama-model.cpp b/src/llama-model.cpp
-index d8748138..118a42e7 100644
+index 4de6e71c..14eb49a9 100644
 --- a/src/llama-model.cpp
 +++ b/src/llama-model.cpp
-@@ -1227,6 +1227,28 @@ void llama_model_base::load_vocab(llama_model_loader & ml) {
+@@ -1837,6 +1837,28 @@ void llama_model_base::load_prec_policy(llama_model_loader & ml) {
  }
  
  bool llama_model_base::load_tensors(llama_model_loader & ml) {
@@ -2211,13 +2216,13 @@ index d8748138..118a42e7 100644
 +        }
 +    }
      const auto & split_mode   = params.split_mode;
-     const auto & use_mlock    = params.use_mlock;
+     const bool use_mlock      = params.load_mode == LLAMA_LOAD_MODE_MLOCK || params.load_mode == LLAMA_LOAD_MODE_MMAP_MLOCK;
      const auto & tensor_split = params.tensor_split;
 diff --git a/src/llama-model.h b/src/llama-model.h
-index 45b054ce..716e073f 100644
+index 768e513b..060a19e3 100644
 --- a/src/llama-model.h
 +++ b/src/llama-model.h
-@@ -604,6 +604,14 @@ struct llama_model {
+@@ -978,6 +978,14 @@ struct llama_model {
  
      std::vector<llama_layer> layers;
  
@@ -2233,7 +2238,7 @@ index 45b054ce..716e073f 100644
      // For Sentence Transformers models structure see
      // https://sbert.net/docs/sentence_transformer/usage/custom_models.html#structure-of-sentence-transformer-models
 diff --git a/src/models/llama.cpp b/src/models/llama.cpp
-index 4bfebc88..13b94c0e 100644
+index 8e1dbed9..5c79f770 100644
 --- a/src/models/llama.cpp
 +++ b/src/models/llama.cpp
 @@ -34,18 +34,31 @@ void llama_model_llama::load_arch_hparams(llama_model_loader & ml) {
@@ -2275,7 +2280,7 @@ index 4bfebc88..13b94c0e 100644
          auto & layer = layers[i];
  
          layer.attn_norm = create_tensor(tn(LLM_TENSOR_ATTN_NORM, "weight", i), {n_embd}, 0);
-@@ -121,9 +134,14 @@ llama_model_llama::graph<embed>::graph(const llama_model & model, const llm_grap
+@@ -121,9 +134,14 @@ llama_model_llama::graph<embed>::graph(const llm_graph_params & params) : llm_gr
  
      const float kq_scale = hparams.f_attention_scale == 0.0f ? 1.0f/sqrtf(float(n_embd_head)) : hparams.f_attention_scale;
  
@@ -2292,7 +2297,7 @@ index 4bfebc88..13b94c0e 100644
          res->t_layer_inp[il] = inpL;
  
          ggml_tensor * inpSA = inpL;
-@@ -171,7 +189,7 @@ llama_model_llama::graph<embed>::graph(const llama_model & model, const llm_grap
+@@ -159,7 +177,7 @@ llama_model_llama::graph<embed>::graph(const llm_graph_params & params) : llm_gr
                      Qcur, Kcur, Vcur, nullptr, nullptr, nullptr, kq_scale, il);
              cb(cur, "attn_out", il);
          }
@@ -2301,7 +2306,7 @@ index 4bfebc88..13b94c0e 100644
              cur   = ggml_get_rows(ctx0,   cur, inp_out_ids);
              inpSA = ggml_get_rows(ctx0, inpSA, inp_out_ids);
          }
-@@ -228,19 +246,29 @@ llama_model_llama::graph<embed>::graph(const llama_model & model, const llm_grap
+@@ -212,19 +230,29 @@ llama_model_llama::graph<embed>::graph(const llm_graph_params & params) : llm_gr
      }
      cur = inpL;
  
@@ -2320,10 +2325,10 @@ index 4bfebc88..13b94c0e 100644
  
 -    if constexpr (!embed) {
 -        // lm_head
--        cur = build_lora_mm(model.output, cur, model.output_s);
+-        cur = build_lora_mm(model.output, cur);
 +        if constexpr (!embed) {
 +            // lm_head
-+            cur = build_lora_mm(model.output, cur, model.output_s);
++            cur = build_lora_mm(model.output, cur);
  
 -        cb(cur, "result_output", -1);
 -        res->t_logits = cur;
@@ -2339,13 +2344,13 @@ index 4bfebc88..13b94c0e 100644
 +        res->t_embd = cur;
 +        // ===========================================================================
      }
+ }
  
-     ggml_build_forward_expand(gf, cur);
 diff --git a/src/models/qwen3.cpp b/src/models/qwen3.cpp
-index f4b2a2ae..5432681d 100644
+index 5059166e..d3fd5948 100644
 --- a/src/models/qwen3.cpp
 +++ b/src/models/qwen3.cpp
-@@ -15,20 +15,33 @@ void llama_model_qwen3::load_arch_hparams(llama_model_loader & ml) {
+@@ -15,24 +15,37 @@ void llama_model_qwen3::load_arch_hparams(llama_model_loader & ml) {
  void llama_model_qwen3::load_arch_tensors(llama_model_loader &) {
      LLAMA_LOAD_LOCALS;
  
@@ -2384,12 +2389,34 @@ index f4b2a2ae..5432681d 100644
 +        cls_out = create_tensor(tn(LLM_TENSOR_CLS_OUT, "weight"), {n_embd, hparams.n_cls_out}, TENSOR_NOT_REQUIRED);
 +    }
  
+     // output embedding projection
+     dense_2_out_layers   = create_tensor(tn(LLM_TENSOR_DENSE_2_OUT, "weight"), {n_embd, hparams.n_embd_out()}, TENSOR_NOT_REQUIRED);
+     dense_2_out_layers_b = create_tensor(tn(LLM_TENSOR_DENSE_2_OUT, "bias"),   {hparams.n_embd_out()        }, TENSOR_NOT_REQUIRED);
+ 
      for (int i = 0; i < n_layer; ++i) {
 +        if (i < nks_start || i >= nks_end) continue;
          auto & layer = layers[i];
  
          layer.attn_norm = create_tensor(tn(LLM_TENSOR_ATTN_NORM, "weight", i), {n_embd}, 0);
-@@ -66,9 +79,13 @@ llama_model_qwen3::graph::graph(const llama_model & model, const llm_graph_param
+@@ -57,11 +70,13 @@ std::unique_ptr<llm_graph_context> llama_model_qwen3::build_arch_graph(const llm
+ llama_model_qwen3::graph::graph(const llm_graph_params & params) : llm_graph_context(params) {
+     ggml_tensor * cur = build_backbone();
+ 
+-    // lm_head
+-    cur = build_lora_mm(model.output, cur);
++    if (model.nks_has_lm_head) {
++        // lm_head
++        cur = build_lora_mm(model.output, cur);
+ 
+-    cb(cur, "result_output", -1);
+-    res->t_logits = cur;
++        cb(cur, "result_output", -1);
++        res->t_logits = cur;
++    }
+ }
+ 
+ ggml_tensor * llama_model_qwen3::graph::build_backbone() {
+@@ -80,9 +95,13 @@ ggml_tensor * llama_model_qwen3::graph::build_backbone() {
  
      auto * inp_attn = build_attn_inp_kv();
  
@@ -2405,8 +2432,8 @@ index f4b2a2ae..5432681d 100644
          res->t_layer_inp[il] = inpL;
  
          ggml_tensor * inpSA = inpL;
-@@ -111,7 +128,7 @@ llama_model_qwen3::graph::graph(const llama_model & model, const llm_graph_param
-                     model.layers[il].wo, model.layers[il].wo_b, model.layers[il].wo_s,
+@@ -117,7 +136,7 @@ ggml_tensor * llama_model_qwen3::graph::build_backbone() {
+                     model.layers[il].wo, model.layers[il].wo_b,
                      Qcur, Kcur, Vcur, nullptr, nullptr, nullptr, 1.0f/sqrtf(float(n_embd_head)), il);
          }
 -        if (il == n_layer - 1 && inp_out_ids) {
@@ -2414,43 +2441,34 @@ index f4b2a2ae..5432681d 100644
              cur   = ggml_get_rows(ctx0,   cur, inp_out_ids);
              inpSA = ggml_get_rows(ctx0, inpSA, inp_out_ids);
          }
-@@ -142,18 +159,25 @@ llama_model_qwen3::graph::graph(const llama_model & model, const llm_graph_param
+@@ -148,12 +167,19 @@ ggml_tensor * llama_model_qwen3::graph::build_backbone() {
      }
      cur = inpL;
  
 -    cur = build_norm(cur,
 -            model.output_norm, NULL,
 -            LLM_NORM_RMS, -1);
+-
+-    cb(cur, "result_norm", -1);
+-    res->t_embd = cur;
 +    if (model.nks_has_lm_head) {
 +        cur = build_norm(cur,
 +                model.output_norm, NULL,
 +                LLM_NORM_RMS, -1);
- 
--    cb(cur, "result_norm", -1);
--    res->t_embd = cur;
++
 +        cb(cur, "result_norm", -1);
 +        res->t_embd = cur;
- 
--    // lm_head
--    cur = build_lora_mm(model.output, cur, model.output_s);
-+        // lm_head
-+        cur = build_lora_mm(model.output, cur, model.output_s);
- 
--    cb(cur, "result_output", -1);
--    res->t_logits = cur;
-+        cb(cur, "result_output", -1);
-+        res->t_logits = cur;
 +    } else {
-+        // NAKSHATRA partial-forward: first/middle worker — emit the last in-range layer's
-+        // residual hidden state; the next worker takes it as input.
++        // NAKSHATRA partial-forward: first/middle worker — no final norm, no lm_head. Emit the
++        // last in-range layer's residual hidden state; the next worker takes it as input (ubatch.embd).
 +        cb(cur, "result_partial_hidden", -1);
 +        res->t_embd = cur;
 +    }
  
-     ggml_build_forward_expand(gf, cur);
+     return cur;
  }
 diff --git a/src/models/qwen3moe.cpp b/src/models/qwen3moe.cpp
-index 6f6df539..3125ed18 100644
+index 53e23047..5f34ab2c 100644
 --- a/src/models/qwen3moe.cpp
 +++ b/src/models/qwen3moe.cpp
 @@ -14,17 +14,30 @@ void llama_model_qwen3moe::load_arch_hparams(llama_model_loader & ml) {
@@ -2492,7 +2510,7 @@ index 6f6df539..3125ed18 100644
          auto & layer = layers[i];
  
          layer.attn_norm = create_tensor(tn(LLM_TENSOR_ATTN_NORM, "weight", i), {n_embd}, 0);
-@@ -75,9 +88,15 @@ llama_model_qwen3moe::graph::graph(const llama_model & model, const llm_graph_pa
+@@ -75,9 +88,15 @@ llama_model_qwen3moe::graph::graph(const llm_graph_params & params) : llm_graph_
  
      auto * inp_attn = build_attn_inp_kv();
  
@@ -2510,8 +2528,8 @@ index 6f6df539..3125ed18 100644
          res->t_layer_inp[il] = inpL;
  
          ggml_tensor * inpSA = inpL;
-@@ -120,7 +139,7 @@ llama_model_qwen3moe::graph::graph(const llama_model & model, const llm_graph_pa
-                     model.layers[il].wo, model.layers[il].wo_b, model.layers[il].wo_s,
+@@ -112,7 +131,7 @@ llama_model_qwen3moe::graph::graph(const llm_graph_params & params) : llm_graph_
+                     model.layers[il].wo, model.layers[il].wo_b,
                      Qcur, Kcur, Vcur, nullptr, nullptr, nullptr, 1.0f/sqrtf(float(n_embd_head)), il);
          }
 -        if (il == n_layer - 1 && inp_out_ids) {
@@ -2519,7 +2537,7 @@ index 6f6df539..3125ed18 100644
              cur   = ggml_get_rows(ctx0,   cur, inp_out_ids);
              inpSA = ggml_get_rows(ctx0, inpSA, inp_out_ids);
          }
-@@ -162,18 +181,25 @@ llama_model_qwen3moe::graph::graph(const llama_model & model, const llm_graph_pa
+@@ -150,16 +169,23 @@ llama_model_qwen3moe::graph::graph(const llm_graph_params & params) : llm_graph_
      }
      cur = inpL;
  
@@ -2537,9 +2555,9 @@ index 6f6df539..3125ed18 100644
 +        res->t_embd = cur;
  
 -    // lm_head
--    cur = build_lora_mm(model.output, cur, model.output_s);
+-    cur = build_lora_mm(model.output, cur);
 +        // lm_head
-+        cur = build_lora_mm(model.output, cur, model.output_s);
++        cur = build_lora_mm(model.output, cur);
  
 -    cb(cur, "result_output", -1);
 -    res->t_logits = cur;
@@ -2551,8 +2569,6 @@ index 6f6df539..3125ed18 100644
 +        cb(cur, "result_partial_hidden", -1);
 +        res->t_embd = cur;
 +    }
- 
-     ggml_build_forward_expand(gf, cur);
  }
 -- 
 2.43.0

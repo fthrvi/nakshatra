@@ -1,7 +1,7 @@
-From aa447a7929190ca97edee802c6e7ebe9685bbda9 Mon Sep 17 00:00:00 2001
+From b26655c584889bc839ae0960156a8e8ad92901e5 Mon Sep 17 00:00:00 2001
 From: Bishwanath Bastola <bishwa.bastola123@gmail.com>
 Date: Sat, 12 Sep 2026 03:13:24 -0600
-Subject: [PATCH 2/2] nakshatra worker_daemon: accept mode "solo" for a
+Subject: [PATCH 2/3] nakshatra worker_daemon: accept mode "solo" for a
  whole-model worker
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8

@@ -31,3 +31,9 @@ Residual, accepted: two *simultaneous* runs on the same DEST (the lock prevents 
 `provision-worker.sh`, once per machine) can race so that one fails or a build starts mid-swap. Neither
 can produce a non-pinned engine, because every run installs only the verified tree or restores the previous one.
 Out of scope: a local user who can write these files (they could replace the compiled binary directly).
+
+## qwen4exp (2026-12-08, branch engine/qwen4exp)
+BASE moved to upstream c3e91d61 (needed for the `qwen4exp` arch); patch 0003 adds partial-load/forward for it.
+- Crossing a boundary: the hc=4 wide residual, n_embd*hc = 8192 fp32 = 32 KiB/token (INFO reports the width). PLE is layer 1 only and is derived from token ids on the first slice, so nothing PLE-related crosses.
+- `engine/tools/slice_gguf.py` cuts a slice from a (split) GGUF; `engine/tools/equiv_test.py` proves split == whole over the daemon wire protocol.
+- Daemon: request flag 0x10 returns raw logits (result_type 5).
