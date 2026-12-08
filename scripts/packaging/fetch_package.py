@@ -469,7 +469,7 @@ def _assemble(pkg: NakshatraPackage, local: dict[str, Path], start: int, end: in
         for t in tensors:
             if t.name in added:
                 continue
-            w.add_tensor(t.name, np.array(t.data), raw_dtype=t.tensor_type)
+            w.add_tensor(t.name, t.data, raw_dtype=t.tensor_type)
             added.add(t.name)
 
     if has_token_embd:

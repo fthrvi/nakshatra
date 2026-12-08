@@ -11,7 +11,10 @@ from gguf import GGUFReader, GGUFWriter, GGUFValueType
 
 # KVs the writer manages itself / that name the file rather than the model.
 SKIP_KV = {"GGUF.version", "GGUF.tensor_count", "GGUF.kv_count",
-           "general.architecture"}
+           "general.architecture",
+           # split-file bookkeeping of the SOURCE: a fragment / sub-GGUF is one file, and a stale
+           # split.count would make the loader look for siblings that do not exist
+           "split.no", "split.count", "split.tensors.count"}
 
 TYPED_ADDERS = {
     GGUFValueType.UINT8:   "add_uint8",
@@ -66,7 +69,9 @@ def copy_kvs(reader: GGUFReader, writer: GGUFWriter) -> tuple[int, list]:
         primary = f.types[0]
         try:
             if primary == GGUFValueType.ARRAY:
-                writer.add_array(f.name, field_value(f))
+                # keep the SOURCE element type: add_array() would guess int32 and mangle uint64 arrays
+                # (qwen4exp's ple.head_offsets / layer_multipliers are 1e7..2e13)
+                writer.add_key_value(f.name, field_value(f), GGUFValueType.ARRAY, sub_type=f.types[-1])
             elif primary in TYPED_ADDERS:
                 getattr(writer, TYPED_ADDERS[primary])(f.name, field_value(f))
             else:

@@ -55,6 +55,7 @@ from worker_service import (
     validate_pillar_transport,
 )
 from heartbeat import node_state
+import arch_caps as _arch_caps
 
 # Phase F (worker hardening sprint, 2026-05-19): Ed25519-signed pillar
 # requests + optional TLS SPKI pinning. cryptography is a runtime dep
@@ -1866,9 +1867,14 @@ class WorkerServicer(pb_grpc.NakshatraServicer):
                  refuse_unregistered_peers: bool = True,
                  refuse_unpinned_peers: bool = True,
                  paid_admission=None, worker_priv: Optional[bytes] = None,
-                 worker_pub_hex: str = ""):
+                 worker_pub_hex: str = "",
+                 arch: Optional[str] = None):
         self.daemon = daemon
         self.mode = mode
+        # GGUF general.architecture of the slice (None = unknown -> legacy behaviour). qwen4exp's recurrent
+        # state cannot be rolled back, so such an arch must never advertise or serve speculative decode.
+        self.arch = arch
+        self.can_rollback = _arch_caps.can_rollback(arch)
         self.layer_start = layer_start
         self.layer_end = layer_end
         self.model_id = model_id
@@ -2421,7 +2427,8 @@ class WorkerServicer(pb_grpc.NakshatraServicer):
             # negotiate push at session start without runtime probing.
             # v1.0 §7 — append control/vN tokens so the client can negotiate
             # the control-protocol version on the same handshake.
-            protocol_capabilities=[
+            # arch_caps drops the rollback-dependent tokens for an arch that cannot rewind (qwen4exp).
+            protocol_capabilities=_arch_caps.filter_capabilities([
                 "streaming",
                 "rpc_push",
                 "idempotency_cache",
@@ -2449,7 +2456,7 @@ class WorkerServicer(pb_grpc.NakshatraServicer):
             ] + (list(_paid.PAID_CAPABILITIES)
                  if (self.paid_admission is not None
                      and self.paid_admission.ready) else [])
-              + _control_version_caps(),
+              + _control_version_caps(), self.arch),
         )
 
     def _run_forward(self, hidden_in: bytes, n_tokens: int,
@@ -2468,6 +2475,11 @@ class WorkerServicer(pb_grpc.NakshatraServicer):
         decide: it passes ``keep_kv`` + ``start_pos`` derived from the
         protobuf fields (gRPC) or the fabric header + per-chain state
         (fabric)."""
+        if (all_logits or eagle_hidden) and not self.can_rollback:
+            # verify / EAGLE need a KV rollback this arch cannot do; the daemon would refuse (status 1/3)
+            return ForwardResult(
+                False, b"", f"arch {self.arch} cannot roll back: speculative decode, all_logits and "
+                "eagle_hidden are disabled for it", client_error=True)
         flags = (0x1 if keep_kv else 0x0) | (0x2 if all_logits else 0x0)
         if eagle_hidden:
             # EAGLE→live: cmd=5 returns the captured pre-final hidden states
@@ -2783,6 +2795,10 @@ class WorkerServicer(pb_grpc.NakshatraServicer):
                     "session_id is required unless the authenticated peer is "
                     "the sole active KV owner")
                 return pb.TruncateResponse()
+        if not self.can_rollback:
+            context.set_code(grpc.StatusCode.FAILED_PRECONDITION)
+            context.set_details(f"arch {self.arch} cannot roll back KV: TruncateKV is unsupported")
+            return pb.TruncateResponse()
         n_keep = int(request.n_keep)
         if n_keep < 0:
             context.set_code(grpc.StatusCode.INVALID_ARGUMENT)
@@ -3250,6 +3266,10 @@ class WorkerServicer(pb_grpc.NakshatraServicer):
                     context.set_code(grpc.StatusCode.FAILED_PRECONDITION)
                     context.set_details("KV_RESIDENCY_LOST: cold replay required")
                     yield self._kv_lost_step(step)
+                    return
+                if step.all_logits and not self.can_rollback:
+                    context.set_code(grpc.StatusCode.FAILED_PRECONDITION)
+                    context.set_details(f"arch {self.arch} cannot roll back: all_logits (stream-spec) is unsupported")
                     return
                 flags = (0x0 if cold_decode else 0x1) | (0x2 if step.all_logits else 0x0)
                 first_step = False
@@ -5302,7 +5322,10 @@ def main():
                               refuse_unpinned_peers=refuse_unpinned_peers,
                               paid_admission=paid_admission,
                               worker_priv=worker_priv,
-                              worker_pub_hex=worker_pub_hex)
+                              worker_pub_hex=worker_pub_hex,
+                              arch=_arch_caps.read_gguf_arch(args.sub_gguf))
+    if not servicer.can_rollback:
+        print(f"[worker] arch {servicer.arch}: KV cannot roll back -> speculative/eagle/stream_spec disabled", flush=True)
     servicer.paid_gate_enabled = bool(args.paid_admission)
     servicer.fabric_transport_enabled = args.transport == "fabric"
     # Registration (and with it the peer-key resolver) happens AFTER the port is bound; until then report STARTING.

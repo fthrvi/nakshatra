@@ -51,6 +51,21 @@ def split_files(first: Path):
     return files
 
 
+def top_level_role(name: str):
+    """Which kind of piece a non-block tensor is: 'embd' | 'head' | 'ple' | 'rope', or None if unknown.
+    The ONE place the per-arch top-level layout is decided: the slicer below and the package tooling
+    (scripts/packaging/package_gguf.py) both ask it, so a cut and a package can never disagree."""
+    if name == "token_embd.weight":
+        return "embd"
+    if name in ("output.weight", "output_norm.weight") or name.startswith("output_hc_"):
+        return "head"
+    if name == "per_layer_token_embd.weight":
+        return "ple"
+    if name == "rope_freqs.weight":
+        return "rope"
+    return None
+
+
 def kv(r, name, default=None):
     f = r.fields.get(name)
     return default if f is None else f.contents()
@@ -92,13 +107,14 @@ def main():
         m = re.match(r"^blk\.(\d+)\.", name)
         if m:
             return start <= int(m.group(1)) < end
-        if name == "token_embd.weight":
+        role = top_level_role(name)
+        if role == "embd":
             return carries_embd
-        if name in ("output.weight", "output_norm.weight") or name.startswith("output_hc_"):
+        if role == "head":
             return has_lm
-        if name == "per_layer_token_embd.weight":
+        if role == "ple":
             return owns_ple
-        if name == "rope_freqs.weight":
+        if role == "rope":
             return start == 0
         sys.exit(f"unknown top-level tensor {name!r} for arch {arch}: decide where it belongs in slice_gguf.py")
 
