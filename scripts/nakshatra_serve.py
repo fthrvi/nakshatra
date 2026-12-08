@@ -1610,6 +1610,20 @@ def _render_chatml(messages: list) -> str:
     return "".join(parts)
 
 
+def _render_qwen4(messages: list) -> str:
+    """Qwen4 (arch qwen4exp) — ChatML turns, but the GGUF's own template differs from plain ChatML in two
+    ways that matter: it opens with a fixed ``system`` turn naming the reasoning effort (default ``high``),
+    and the generation prompt PRE-FILLS ``<think>`` (the answer then arrives after ``</think>``, which the
+    /v1 think-split already handles for a closing-tag-only stream). Text-only turns; tool calls and
+    assistant reasoning history are not rendered here (the embedded template covers those)."""
+    parts = ["<|im_start|>system\nReasoning effort is set to high.<|im_end|>\n"]
+    for m in messages:
+        role = "system" if m.get("role") == "developer" else m.get("role", "user")
+        parts.append(f"<|im_start|>{role}\n{m.get('content', '')}<|im_end|>\n")
+    parts.append("<|im_start|>assistant\n<think>")
+    return "".join(parts)
+
+
 def _render_prompt(messages: list, entry: ModelEntry) -> str:
     """Render Ollama ``messages`` into one prompt string, dispatching by model
     family (Phase E). Llama-3, Gemma and ChatML/Qwen — the families actually in
@@ -1629,6 +1643,8 @@ def _render_prompt(messages: list, entry: ModelEntry) -> str:
     family = (entry.details.get("family") or "").lower()
     if "gemma" in family:
         return _render_gemma(messages)
+    if "qwen4" in family:
+        return _render_qwen4(messages)
     if "qwen" in family or "chatml" in family:
         return _render_chatml(messages)
     return _render_llama3(messages)

@@ -746,6 +746,16 @@ def test_render_prompt_qwen_family_uses_chatml():
         assert "<|eot_id|>" not in out, fam
 
 
+def test_render_prompt_qwen4exp_matches_the_gguf_template_shape():
+    entry = ns.ModelEntry(name="x", tokenizer_gguf="t", chain_yaml="c", details={"family": "qwen4exp"})
+    out = ns._render_prompt([{"role": "user", "content": "hi"}], entry)
+    assert out == ("<|im_start|>system\nReasoning effort is set to high.<|im_end|>\n"
+                   "<|im_start|>user\nhi<|im_end|>\n<|im_start|>assistant\n<think>")
+    # qwen3 families are untouched by the qwen4 branch
+    e3 = ns.ModelEntry(name="x", tokenizer_gguf="t", chain_yaml="c", details={"family": "qwen3moe"})
+    assert "Reasoning effort" not in ns._render_prompt([{"role": "user", "content": "hi"}], e3)
+
+
 def test_render_chatml_keeps_system_and_turn_order():
     out = ns._render_chatml([{"role": "system", "content": "be terse"},
                              {"role": "user", "content": "hi"},
