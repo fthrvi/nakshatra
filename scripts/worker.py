@@ -2195,7 +2195,21 @@ class WorkerServicer(pb_grpc.NakshatraServicer):
                        error=e.details.get("error"))
             raise
 
-    def _get_peer_stream(self, address: str, owner_principal):
+    def _peer_push_auth_metadata(self, first_step):
+        """Sign a NEW push stream's first frame as THIS worker (keyid = its registered node_id), exactly as the
+        receiving worker's _check_grpc_auth verifies streams. None when this worker has no identity to sign with
+        (Mode A); an auth_required peer then rejects the push and the client downgrades the session to relay.
+        Found 2026-12-09: outbound push never carried an authorization header, so push only ever worked against
+        unauthenticated (Mode A) peers."""
+        priv = getattr(self, "worker_priv", None)
+        node_id = getattr(self, "node_id", "") or ""
+        if not (_GRPC_AUTH_AVAILABLE and isinstance(priv, bytes) and len(priv) == 32 and node_id):
+            return None
+        header = _wgrpcauth.build_grpc_auth_header(
+            priv, node_id, "/nakshatra.Nakshatra/Inference", first_step.SerializeToString(), is_streaming=True)
+        return [("authorization", header)]
+
+    def _get_peer_stream(self, address: str, owner_principal, first_step=None):
         """Open or reuse a bidi Inference stream to a peer worker.
 
         v0.5 M0.5.3 — server-to-server push. Returns (req_queue, response_iterator).
@@ -2211,6 +2225,8 @@ class WorkerServicer(pb_grpc.NakshatraServicer):
             cached = self._peer_streams.get(cache_key)
             if cached is not None:
                 self._peer_streams.move_to_end(cache_key)
+                if first_step is not None:
+                    cached[1].put(first_step)
                 return cached[1], cached[2]
         # 2026-12-09: open the channel OUTSIDE _peer_lock. A libp2p next hop blocks on the sidecar FORWARD (up to its
         # ~15 s direct wait); holding the lock across that stalled every other session's push, eviction and stats.
@@ -2221,6 +2237,8 @@ class WorkerServicer(pb_grpc.NakshatraServicer):
                 self._peer_streams.move_to_end(cache_key)
                 try: channel.close()
                 except Exception: pass
+                if first_step is not None:
+                    cached[1].put(first_step)
                 return cached[1], cached[2]
             # 2026-05-21 SPKI Phase 3.3 + 3.4 + 3.5: pin the outbound
             # TLS handshake against the SPKI hash the pillar attests
@@ -2241,7 +2259,13 @@ class WorkerServicer(pb_grpc.NakshatraServicer):
                         return
                     yield step
 
-            resp_iter = stub.Inference(request_gen())
+            metadata = None
+            if first_step is not None:
+                # The signed frame must be the stream's FIRST frame: queue it before the stream is published.
+                metadata = self._peer_push_auth_metadata(first_step)
+                req_q.put(first_step)
+            resp_iter = (stub.Inference(request_gen(), metadata=metadata) if metadata
+                         else stub.Inference(request_gen()))
             self._peer_streams[cache_key] = (channel, req_q, resp_iter)
             while len(self._peer_streams) > MAX_PEER_STREAMS:
                 old_key, (old_ch, old_q, _old_iter) = (
@@ -3545,9 +3569,10 @@ class WorkerServicer(pb_grpc.NakshatraServicer):
                     if remaining_chain:
                         push_step.chain.extend(remaining_chain)
                     try:
+                        # _get_peer_stream enqueues push_step itself: as the signed FIRST frame of a new stream,
+                        # or onto the cached (already authenticated) one.
                         req_q, resp_iter = self._get_peer_stream(
-                            next_addr, session_principal)
-                        req_q.put(push_step)
+                            next_addr, session_principal, first_step=push_step)
                         peer_resp = next(resp_iter)
                         with self._peer_lock:
                             self._push_count += 1
@@ -5418,6 +5443,7 @@ def main():
     if not servicer.can_rollback:
         print(f"[worker] arch {servicer.arch}: KV cannot roll back -> speculative/eagle/stream_spec disabled", flush=True)
     servicer.paid_gate_enabled = bool(args.paid_admission)
+    servicer.node_id = node_id          # keyid this worker signs its outbound push streams with
     servicer.fabric_transport_enabled = args.transport == "fabric"
     # Registration (and with it the peer-key resolver) happens AFTER the port is bound; until then report STARTING.
     servicer.starting = bool(auth_required and args.pillar_url)

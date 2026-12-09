@@ -100,3 +100,51 @@ def test_peer_stream_open_does_not_hold_the_peer_lock(monkeypatch):
     worker.WorkerServicer._get_peer_stream(servicer, "p2p:12D3KooWNext", "principal")
     assert seen["lock_free_during_open"] is True
     assert ("p2p:12D3KooWNext", "principal") in servicer._peer_streams
+
+
+def test_new_push_stream_is_signed_over_its_first_frame_and_verifies_as_the_pushing_worker(monkeypatch):
+    """2026-12-09: outbound push carried no authorization, so an auth_required next worker refused every push
+    ('malformed authorization header'). A new stream now carries the pusher's signature over its FIRST frame,
+    and that frame is the push step itself."""
+    import collections
+    import threading
+    import types
+    import worker
+    import nakshatra_grpc_auth as ga
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from cryptography.hazmat.primitives import serialization as ser
+    k = Ed25519PrivateKey.generate()
+    priv = k.private_bytes(ser.Encoding.Raw, ser.PrivateFormat.Raw, ser.NoEncryption())
+    pub_hex = k.public_key().public_bytes(ser.Encoding.Raw, ser.PublicFormat.Raw).hex()
+    seen = {}
+
+    def fake_inference(gen, metadata=None):
+        seen["metadata"] = metadata
+        seen["first"] = next(gen)
+        return iter(())
+    monkeypatch.setattr(worker.pb_grpc, "NakshatraStub", lambda ch: types.SimpleNamespace(Inference=fake_inference))
+    servicer = types.SimpleNamespace(
+        _peer_lock=threading.Lock(), _peer_streams=collections.OrderedDict(), _peer_evictions=0,
+        _open_outbound_channel=lambda a: types.SimpleNamespace(close=lambda: None),
+        worker_priv=priv, node_id="bw-q4a")
+    servicer._peer_push_auth_metadata = lambda st: worker.WorkerServicer._peer_push_auth_metadata(servicer, st)
+    step = worker.pb.InferenceStep(session_id="s1", step_id="1", pushed=True)
+    worker.WorkerServicer._get_peer_stream(servicer, "p2p:12D3KooWNext", "principal", first_step=step)
+    assert seen["first"] == step
+    header = dict(seen["metadata"])["authorization"]
+    keyid = ga.verify_grpc_call("/nakshatra.Nakshatra/Inference", header, step.SerializeToString(),
+                                pubkey_resolver=lambda kid: pub_hex if kid == "bw-q4a" else None, is_streaming=True)
+    assert keyid == "bw-q4a"
+    # a second push on the cached stream is enqueued, not re-signed
+    step2 = worker.pb.InferenceStep(session_id="s1", step_id="2", pushed=True)
+    q, _ = worker.WorkerServicer._get_peer_stream(servicer, "p2p:12D3KooWNext", "principal", first_step=step2)
+    assert q.get_nowait() == step2
+
+
+def test_push_auth_metadata_is_none_without_an_identity():
+    import types
+    import worker
+    s = types.SimpleNamespace(worker_priv=None, node_id="x")
+    assert worker.WorkerServicer._peer_push_auth_metadata(s, worker.pb.InferenceStep()) is None
+    s = types.SimpleNamespace(worker_priv=b"\0" * 32, node_id="")
+    assert worker.WorkerServicer._peer_push_auth_metadata(s, worker.pb.InferenceStep()) is None
