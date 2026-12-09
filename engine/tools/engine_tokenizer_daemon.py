@@ -12,6 +12,11 @@ BIN = os.path.join(sys.argv[sys.argv.index("--engine-bin") + 1], "llama-tokenize
 r = GGUFReader(model)
 f = r.fields["tokenizer.ggml.tokens"]
 toks = [bytes(f.parts[i]).decode("utf-8") for i in f.data]
+# CONTROL tokens (type 3: <|im_end|>, <|endoftext|>, …) render as nothing, as llama_cpp's detokenize(special=False)
+# does for every other chain — otherwise the stop token itself leaked into the reply text.
+_tt = r.fields.get("tokenizer.ggml.token_type")
+CONTROL = {i for i, k in enumerate(_tt.data) if int(_tt.parts[k][0]) == 3} if _tt is not None else set()
+CONTROL -= {i for i, t in enumerate(toks) if t in ("<think>", "</think>")}   # the /v1 think-split needs these as text
 bs = list(range(33, 127)) + list(range(161, 173)) + list(range(174, 256)); cs = bs[:]; n = 0
 for b in range(256):
     if b not in bs: bs.append(b); cs.append(256 + n); n += 1
@@ -19,6 +24,8 @@ u2b = {chr(c): b for b, c in zip(bs, cs)}
 def detok(ids):
     out = b""
     for i in ids:
+        if i in CONTROL:
+            continue
         t = toks[i]
         out += bytes(u2b[c] for c in t) if all(c in u2b for c in t) else t.encode()   # specials are literal text
     return out.decode("utf-8", errors="replace")
