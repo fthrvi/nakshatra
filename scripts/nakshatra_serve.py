@@ -821,7 +821,9 @@ class ChainChatBackend(ChatBackend):
                     f"invalid NAKSHATRA_CHAIN_TLS_MODE {tls_mode!r}"
                 )
             cmd += ["--tls-mode", tls_mode]
-        tok_sock = self._tokenizer_socket(entry.tokenizer_gguf, entry.tokenizer_engine_bin)
+        # engine_bin only when set: keeps the one-argument override contract of _tokenizer_socket (test/paid backends)
+        tok_sock = (self._tokenizer_socket(entry.tokenizer_gguf, entry.tokenizer_engine_bin)
+                    if entry.tokenizer_engine_bin else self._tokenizer_socket(entry.tokenizer_gguf))
         if tok_sock:
             cmd += ["--tokenizer-socket", tok_sock]
         if receipt_path:                       # only when the credit hook is enabled
@@ -984,7 +986,8 @@ class ChainChatBackend(ChatBackend):
         try:
             tokens, tokenizer = chain_client.tokenize_local(
                 entry.tokenizer_gguf, prompt,
-                self._tokenizer_socket(entry.tokenizer_gguf, entry.tokenizer_engine_bin),
+                (self._tokenizer_socket(entry.tokenizer_gguf, entry.tokenizer_engine_bin)
+                 if entry.tokenizer_engine_bin else self._tokenizer_socket(entry.tokenizer_gguf)),
             )
             return len(tokens)
         finally:

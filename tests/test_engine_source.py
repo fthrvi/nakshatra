@@ -28,8 +28,12 @@ def test_source_reproduces_the_engine_tree(tmp_path):
 def test_a_tampered_patch_is_refused_and_nothing_is_left(tmp_path):
     eng = tmp_path / "engine"
     shutil.copytree(ROOT / "engine", eng)
-    p = sorted((eng / "patches").glob("*.patch"))[-1]
-    p.write_text(p.read_text().replace('mode_str == "solo"', 'mode_str == "s0lo"', 1))   # a CODE line
+    # a CODE line in whichever patch carries it (was: always the last patch - after patch 0004 that one had no
+    # such line, so the "tamper" changed nothing and the test asserted against an untampered series)
+    p = next(x for x in sorted((eng / "patches").glob("*.patch")) if 'mode_str == "solo"' in x.read_text())
+    before = p.read_text()
+    p.write_text(before.replace('mode_str == "solo"', 'mode_str == "s0lo"', 1))
+    assert p.read_text() != before
     r = _run(tmp_path / "src", engine_dir=eng)
     assert r.returncode != 0 and not (tmp_path / "src").exists()
 
