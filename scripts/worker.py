@@ -1179,6 +1179,26 @@ def owner_lease_config_from_env(environ=None) -> Optional[OwnerLeaseConfig]:
     return OwnerLeaseConfig(port, token, ttl_s, resume_s)
 
 
+def free_vram_reload_gate(min_free_mib: int, query=None):
+    """Reload gate: admit a daemon reload only while >= min_free_mib of GPU memory is free (first GPU).
+    Used on external hosts whose owner shares the card; per-process VRAM is not visible there (WSL reports
+    N/A), so FREE memory is the honest signal. An unreadable GPU refuses."""
+    def _query() -> int:
+        out = subprocess.run(
+            ["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"],
+            capture_output=True, text=True, timeout=10, check=True).stdout
+        return int(out.strip().splitlines()[0].strip())
+    query = query or _query
+
+    def gate():
+        free = int(query())
+        if free < min_free_mib:
+            return False, (f"only {free} MiB of GPU memory free (< {min_free_mib}); "
+                           "the machine's owner is using the card")
+        return True, ""
+    return gate
+
+
 class IdleDaemonController:
     """Keep the heavyweight daemon resident only while it is being used.
 
@@ -1194,10 +1214,13 @@ class IdleDaemonController:
                  owner_lease_enabled: bool = False, now=None,
                  residency_event: threading.Event = None,
                  model_id: str = "", warm_directives_enabled: bool = True,
-                 wall_now=None):
+                 wall_now=None, reload_gate=None):
         if not math.isfinite(idle_unload_s) or idle_unload_s < 0:
             raise ValueError("idle_unload_s must be a finite number >= 0")
         self._daemon_factory = daemon_factory
+        # Optional owner-courtesy gate for RE-loads after an idle unload: () -> (ok, reason). A host GPU shared
+        # with its owner (an external node) refuses to take the card back while the owner is using it.
+        self._reload_gate = reload_gate
         self._sub_gguf = sub_gguf
         self._startup_sha256 = startup_sha256.lower()
         self.idle_unload_s = float(idle_unload_s)
@@ -1401,6 +1424,15 @@ class IdleDaemonController:
                     return self._daemon
                 if self._owner_lease_enabled and not self._lease_admit:
                     raise DaemonUnavailableError(self._lease_reason)
+            if self._reload_gate is not None:
+                try:
+                    gate_ok, gate_reason = self._reload_gate()
+                except Exception as e:      # a gate that cannot decide refuses (fail closed)
+                    gate_ok, gate_reason = False, f"reload gate failed: {e}"
+                if not gate_ok:
+                    message = f"daemon reload refused: {gate_reason}"
+                    sys.stderr.write(f"[worker] {message}; worker remains in standby\n")
+                    raise DaemonUnavailableError(message)
             try:
                 self._verify_slice_for_reload()
                 daemon = self._daemon_factory()
@@ -5210,6 +5242,19 @@ def main():
             args.n_threads, args.n_gpu_layers,
         )
 
+    reload_min_free = os.environ.get("NAKSHATRA_WORKER_RELOAD_MIN_FREE_VRAM_MB", "").strip()
+    reload_gate = None
+    if reload_min_free:
+        try:
+            reload_min_free_mib = int(reload_min_free)
+        except ValueError:
+            sys.exit("[worker] startup refused: NAKSHATRA_WORKER_RELOAD_MIN_FREE_VRAM_MB must be an integer")
+        if reload_min_free_mib < 0:
+            sys.exit("[worker] startup refused: NAKSHATRA_WORKER_RELOAD_MIN_FREE_VRAM_MB must be >= 0")
+        if reload_min_free_mib > 0:
+            reload_gate = free_vram_reload_gate(reload_min_free_mib)
+            print(f"[worker] reload gate: re-load only with >= {reload_min_free_mib} MiB GPU memory free",
+                  flush=True)
     daemon = IdleDaemonController(
         spawn_daemon, args.sub_gguf, "", idle_unload_s,
         release_grace_s=release_grace_s,
@@ -5217,6 +5262,7 @@ def main():
         residency_event=residency_event,
         model_id=args.model_id,
         warm_directives_enabled=warm_directives_enabled,
+        reload_gate=reload_gate,
     )
 
     # 2026-05-26 drive-by — TLS bringup factored into setup_tls(args).

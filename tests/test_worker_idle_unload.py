@@ -355,3 +355,48 @@ def test_zero_release_grace_unloads_immediately(tmp_path):
     controller.release_session("finished")
     assert daemon.closed is True
     assert controller.residency == "standby"
+
+
+def test_reload_gate_keeps_worker_in_standby_while_owner_uses_the_card(tmp_path):
+    """External host: after an idle unload, a reload is refused while too little GPU memory is free,
+    and admitted once the owner frees it. The INITIAL load is not gated (the launcher guards start-up)."""
+    clock = FakeClock()
+    daemons = []
+    free = {"mib": 3000}
+
+    def factory():
+        daemons.append(FakeDaemon())
+        return daemons[-1]
+
+    model = tmp_path / "slice.gguf"
+    model.write_bytes(b"verified model slice")
+    digest = hashlib.sha256(model.read_bytes()).hexdigest()
+    controller = worker.IdleDaemonController(
+        factory, str(model), digest, 10.0, now=clock,
+        reload_gate=worker.free_vram_reload_gate(5000, query=lambda: free["mib"]))
+    assert len(daemons) == 1                     # initial load happened, ungated
+    clock.advance(10.1)
+    assert controller.unload_if_idle() is True
+    with pytest.raises(worker.DaemonUnavailableError, match="owner is using the card"):
+        controller.ensure_loaded()
+    assert len(daemons) == 1 and controller.residency == "standby"
+    free["mib"] = 9000
+    assert controller.ensure_loaded() is daemons[-1] and len(daemons) == 2
+
+
+def test_reload_gate_that_cannot_read_the_gpu_refuses(tmp_path):
+    clock = FakeClock()
+
+    def broken():
+        raise OSError("nvidia-smi missing")
+
+    model = tmp_path / "slice.gguf"
+    model.write_bytes(b"verified model slice")
+    digest = hashlib.sha256(model.read_bytes()).hexdigest()
+    controller = worker.IdleDaemonController(
+        lambda: FakeDaemon(), str(model), digest, 10.0, now=clock,
+        reload_gate=worker.free_vram_reload_gate(5000, query=broken))
+    clock.advance(10.1)
+    controller.unload_if_idle()
+    with pytest.raises(worker.DaemonUnavailableError, match="reload gate failed"):
+        controller.ensure_loaded()
