@@ -1214,6 +1214,7 @@ func main() {
 	addrFile := flag.String("addrfile", "", "write this host's dial multiaddr here (for scripting)")
 	listenAddr := flag.String("listen", "/ip4/0.0.0.0/tcp/0", "libp2p listen multiaddr; pin the port for cross-box reach, e.g. /ip4/0.0.0.0/tcp/29600")
 	inbound := flag.String("inbound", "", "tunnel: dial this local engine addr (host:port) for each inbound libp2p stream")
+	inboundAllowFile := flag.String("inbound-allow-file", "", "with -inbound: only these callers (newline PeerIds or 64-hex Ed25519 node public keys, same format as -relay-allow-file) may open a tunnel stream; missing/unreadable denies all. For an engine with NO auth of its own (e.g. Ollama) - activation workers authenticate callers themselves")
 	requireDirectActivation := flag.Bool("require-direct-activation", false, "refuse inbound activation streams unless their libp2p connection is direct")
 	allowRelayedActivation := flag.Bool("allow-relayed-activation", false, "allow inbound activation streams over a relay circuit; required for every relayed activation")
 	nakdInbound := flag.String("nakd-inbound", "", "direct-only tunnel: dial this local nakd addr for each nakd libp2p stream")
@@ -1384,7 +1385,11 @@ func main() {
 	// right ring neighbour over libp2p. This is what replaces wire.py's TCP.
 	if *inbound != "" || *nakdInbound != "" || *dialListen != "" || len(forwards) > 0 {
 		if *inbound != "" {
-			runInboundWithPolicy(h, *inbound, *requireDirectActivation, *allowRelayedActivation)
+			var callers *relayAllowlist
+			if *inboundAllowFile != "" {
+				callers = &relayAllowlist{path: *inboundAllowFile}
+			}
+			runInboundGated(h, *inbound, *requireDirectActivation, *allowRelayedActivation, callers)
 		}
 		if *nakdInbound != "" {
 			runNakdInbound(h, *nakdInbound)
@@ -2651,7 +2656,18 @@ func runInbound(h host.Host, engineAddr string) {
 }
 
 func runInboundWithPolicy(h host.Host, engineAddr string, requireDirect, allowRelayed bool) {
+	runInboundGated(h, engineAddr, requireDirect, allowRelayed, nil)
+}
+
+// runInboundGated is runInboundWithPolicy plus an optional caller allowlist (-inbound-allow-file). The remote PeerId is
+// the Noise-authenticated identity of the connection, so a listed key is a proof, not a claim. nil = no caller gate.
+func runInboundGated(h host.Host, engineAddr string, requireDirect, allowRelayed bool, callers *relayAllowlist) {
 	h.SetStreamHandler(activationProto, func(s network.Stream) {
+		if callers != nil && !callers.contains(s.Conn().RemotePeer()) {
+			log.Printf("refused inbound tunnel stream from %s: not on -inbound-allow-file", s.Conn().RemotePeer())
+			_ = s.Reset()
+			return
+		}
 		if !activationPathAllowed(requireDirect, allowRelayed, s.Conn().Stat().Limited, s.Conn().RemoteMultiaddr().String()) {
 			log.Printf("refused inbound activation stream over limited/relayed connection from %s", s.Conn().RemotePeer())
 			_ = s.Reset()

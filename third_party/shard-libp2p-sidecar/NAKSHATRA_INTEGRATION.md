@@ -21,6 +21,11 @@
 ## What it is
 A Go `go-libp2p` daemon that runs beside a node's engine and gives it, for free:
 - a **per-node ed25519 identity → libp2p PeerId** (no shared secret — replaces shard's old PSK),
+> **Patch 2026-12-09 — `-inbound-allow-file`.** With `-inbound`, only callers whose Noise-authenticated PeerId (or 64-hex
+> Ed25519 node key) is listed may open a tunnel stream; same file format, re-read and fail-closed semantics as
+> `-relay-allow-file`. For engines with no auth of their own (Ollama) exposed by an external node; activation workers
+> already authenticate callers in gRPC. Test: `inbound_allow_test.go` (two real libp2p hosts, listed/unlisted/missing file).
+
 - **NAT traversal**: DCUtR hole-punching (QUIC) + circuit-relay-v2 fallback (home GPUs behind NAT join),
 - a **transparent TCP↔libp2p tunnel** (the engine keeps speaking plain TCP locally).
 
