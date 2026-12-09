@@ -2195,6 +2195,21 @@ class WorkerServicer(pb_grpc.NakshatraServicer):
                        error=e.details.get("error"))
             raise
 
+    @staticmethod
+    def _downstream_session_id(session_principal, session_id: str) -> str:
+        """Session id this worker uses on the NEXT worker when pushing.
+
+        A signed push makes the receiver bind the session to (THIS worker's keyid, session_id), so two clients that
+        chose the same session_id would collide downstream (shared/interleaved KV). When the upstream session is
+        authenticated (principal = (caller_keyid, sid)), derive a per-caller id: deterministic, so every step of one
+        session maps to one downstream session. Unauthenticated (Mode A) principals keep the raw id, as before.
+        Review finding 2026-12-09."""
+        if isinstance(session_principal, tuple) and len(session_principal) == 2 and session_principal[0]:
+            digest = hashlib.sha256(
+                f"{session_principal[0]}\x00{session_id}".encode("utf-8", "surrogatepass")).hexdigest()
+            return "push-" + digest[:48]
+        return session_id
+
     def _peer_push_auth_metadata(self, first_step):
         """Sign a NEW push stream's first frame as THIS worker (keyid = its registered node_id), exactly as the
         receiving worker's _check_grpc_auth verifies streams. None when this worker has no identity to sign with
@@ -3555,7 +3570,8 @@ class WorkerServicer(pb_grpc.NakshatraServicer):
                     # daemon rejected with "sequence positions inconsistent"
                     # when we advanced by n_tokens here.)
                     push_step = pb.InferenceStep(
-                        session_id=next_session or step.session_id,
+                        session_id=self._downstream_session_id(
+                            session_principal, next_session or step.session_id),
                         step_id=step.step_id,
                         prefix_length=step.prefix_length,
                         pushed=True,

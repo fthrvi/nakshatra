@@ -148,3 +148,14 @@ def test_push_auth_metadata_is_none_without_an_identity():
     assert worker.WorkerServicer._peer_push_auth_metadata(s, worker.pb.InferenceStep()) is None
     s = types.SimpleNamespace(worker_priv=b"\0" * 32, node_id="")
     assert worker.WorkerServicer._peer_push_auth_metadata(s, worker.pb.InferenceStep()) is None
+
+
+def test_downstream_session_id_separates_clients_that_reuse_a_session_id():
+    """Review 2026-12-09: a signed push binds the downstream session to the PUSHER's keyid, so two clients using
+    session_id 's1' must not share one downstream KV session."""
+    import worker
+    d = worker.WorkerServicer._downstream_session_id
+    a, b = d(("clientA", "s1"), "s1"), d(("clientB", "s1"), "s1")
+    assert a != b and a.startswith("push-") and len(a.encode()) <= 256
+    assert d(("clientA", "s1"), "s1") == a                 # stable across steps of one session
+    assert d("s1", "s1") == "s1"                           # Mode A: unchanged
