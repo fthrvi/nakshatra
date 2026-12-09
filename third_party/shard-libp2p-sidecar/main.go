@@ -78,6 +78,13 @@ const (
 	defaultDirectWait    = 15 * time.Second
 	directDialRetryDelay = 250 * time.Millisecond
 	directDialAttemptMax = 3 * time.Second
+	// knownDirectFirst: when the peerstore already holds a safe direct address for the peer (it was
+	// connected recently), dial THAT before opening a relay rendezvous circuit. Every circuit is
+	// charged its full byte cap against the relay's per-peer daily budget, so a reconnect that could
+	// have gone direct must not spend one. 2026-12-09: the hub exhausted its 2 GiB/day budget on
+	// ~16 rendezvous circuits that carried a few KB each.
+	knownDirectFirst  = 1500 * time.Millisecond
+	forwardProtectTag = "nakshatra-forward"
 
 	defaultRelayCircuitBytes    = int64(64 << 20)
 	defaultRelayCircuitDuration = 6 * time.Hour
@@ -1648,11 +1655,18 @@ func preferredDirectDialAddrs(addrs []multiaddr.Multiaddr) []multiaddr.Multiaddr
 	return out
 }
 
+// testAllowLoopbackDirectDials is set ONLY by tests that run two hosts on 127.0.0.1; production never
+// sets it, so peer-supplied loopback endpoints stay undialable.
+var testAllowLoopbackDirectDials = false
+
 func safeDirectDialAddr(addr multiaddr.Multiaddr) bool {
 	if _, err := addr.ValueForProtocol(multiaddr.P_CIRCUIT); err == nil {
 		return false
 	}
 	ip, err := manet.ToIP(addr)
+	if err == nil && testAllowLoopbackDirectDials && ip.IsLoopback() {
+		return true
+	}
 	return err == nil && safeOutboundIP(ip)
 }
 
@@ -1785,9 +1799,39 @@ func addRelayCircuitAddrs(h host.Host, p peer.ID, relays []peer.AddrInfo) []mult
 	return added
 }
 
+// knownDirectAddrs returns the peer's safe, non-circuit addresses already in the peerstore.
+func knownDirectAddrs(h host.Host, p peer.ID) []multiaddr.Multiaddr {
+	return preferredDirectDialAddrs(h.Peerstore().Addrs(p))
+}
+
+// tryKnownDirect makes one bounded direct dial to addresses the peerstore already holds, so a
+// reconnect does not spend a relay rendezvous circuit. Returns true when a direct conn exists.
+func tryKnownDirect(ctx context.Context, h host.Host, p peer.ID, policy *outboundDialPolicy, window time.Duration) bool {
+	known := knownDirectAddrs(h, p)
+	if len(known) == 0 {
+		return false
+	}
+	attemptCtx, cancel := context.WithTimeout(ctx, window)
+	defer cancel()
+	connect := func() error { return h.Connect(attemptCtx, peer.AddrInfo{ID: p, Addrs: known}) }
+	if policy != nil {
+		_ = policy.withDialCandidates(p, known, connect)
+	} else {
+		_ = connect()
+	}
+	return directConn(h, p) != nil
+}
+
 func waitDirect(ctx context.Context, h host.Host, p peer.ID, relays []peer.AddrInfo, policy *outboundDialPolicy) error {
 	if directConn(h, p) != nil {
 		return nil
+	}
+	removeUnsafeDirectDialAddrs(h, p)
+	if tryKnownDirect(ctx, h, p, policy, knownDirectFirst) {
+		return nil
+	}
+	if ctx.Err() != nil {
+		return fmt.Errorf("no direct connection before timeout")
 	}
 	circuitAddrs := addRelayCircuitAddrs(h, p, relays)
 	removeUnsafeDirectDialAddrs(h, p)
@@ -2056,6 +2100,11 @@ func (m *forwardManager) getReady(p peer.ID, relay network.Conn) (string, error)
 	f.lastUsed = m.now()
 	m.entries[p] = f
 	m.mu.Unlock()
+	// Keep the connection(s) to a forwarded peer out of connection-manager trimming while the
+	// forward exists, so the next request reuses them instead of reconnecting (see knownDirectFirst).
+	if m.host != nil {
+		m.host.ConnManager().Protect(p, forwardProtectTag)
+	}
 	go m.accept(f)
 	if relay != nil {
 		m.startDirectUpgrade(f)
@@ -2308,6 +2357,9 @@ func (m *forwardManager) evictIdle() error {
 		}
 		m.mu.Unlock()
 		if current && idle {
+			if m.host != nil {
+				m.host.ConnManager().Unprotect(victim.peer, forwardProtectTag)
+			}
 			victim.cancel()
 			_ = victim.listener.Close()
 			victim.resumeAcceptAndUnlock()
