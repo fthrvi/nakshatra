@@ -109,6 +109,9 @@ class RemoteWorker:
     stop: str = ""                # optional explicit remote stop command; empty = the `pkill -f stop_match` default
     probe_grpc: bool = False      # readiness = a gRPC Info() answers, not just a TCP accept (see _grpc_info_ok)
     launch_must_succeed: bool = False  # a NON-ZERO exit from `launch` means "refused" (e.g. the node's VRAM guard): fail the summon fast
+    probe_peer_id: str = ""       # readiness over NAKSHATRA'S OWN PATH: FORWARD to this libp2p PeerId via the local sidecar, then
+                                  # gRPC Info() - for a worker that listens on loopback only and is reachable solely through
+                                  # its sidecar (an external node off the mesh). Replaces `probe` when set.
 
 
 def _grpc_info_ok(host: str, port: int, timeout: float = 3.0) -> bool:
@@ -157,6 +160,17 @@ def _grpc_info_ok(host: str, port: int, timeout: float = 3.0) -> bool:
         return False
 
 
+def _p2p_info_ok(peer_id: str) -> bool:
+    """True iff the worker behind libp2p PeerId `peer_id` answers gRPC Info() through the local sidecar's FORWARD -
+    the same path the client will dial, so "ready" means reachable over Nakshatra, not over some other network."""
+    try:
+        from client import _sidecar_forward
+        host, port = _sidecar_forward(peer_id)
+    except Exception:
+        return False
+    return _grpc_info_ok(host, port, timeout=5.0)
+
+
 class RemoteSshController(ChainController):
     """Summon/reap a set of REMOTE workers over SSH — the multi-machine arm of
     scale-to-zero. Same surface as the local controller, so the same
@@ -203,6 +217,10 @@ class RemoteSshController(ChainController):
 
     def is_ready(self) -> bool:
         for w in self.workers:
+            if w.probe_peer_id:
+                if not _p2p_info_ok(w.probe_peer_id):
+                    return False
+                continue
             host, port = w.probe
             if w.probe_grpc:
                 if not _grpc_info_ok(host, port):
@@ -881,12 +899,16 @@ def _remote_workers_from_json(path: str) -> "list[RemoteWorker]":
     for w in data.get("remote_workers", []):
         if not w.get("stop") and not w.get("stop_match"):
             raise ValueError(f"remote worker {w.get('name')!r} needs 'stop' or 'stop_match'")
-        host, _, port = str(w["probe"]).rpartition(":")
+        probe_peer_id = str(w.get("probe_peer_id") or "").strip()
+        if not probe_peer_id and not w.get("probe"):
+            raise ValueError(f"remote worker {w.get('name')!r} needs 'probe' or 'probe_peer_id'")
+        host, _, port = str(w.get("probe") or "127.0.0.1:0").rpartition(":")
         out.append(RemoteWorker(
             name=w["name"], ssh=w["ssh"], launch=w["launch"],
             probe=(host or "127.0.0.1", int(port)), stop_match=w.get("stop_match", ""),
             stop=w.get("stop", ""), probe_grpc=bool(w.get("probe_grpc", False)),
-            launch_must_succeed=bool(w.get("launch_must_succeed", False))))
+            launch_must_succeed=bool(w.get("launch_must_succeed", False)),
+            probe_peer_id=probe_peer_id))
     return out
 
 

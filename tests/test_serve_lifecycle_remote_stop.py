@@ -179,3 +179,34 @@ def test_a_tls_listener_that_only_completes_a_handshake_is_NOT_ready(tmp_path):
         assert _Recorder([_w(probe=("127.0.0.1", port), probe_grpc=True)]).is_ready() is False
     finally:
         srv.close()
+
+
+def test_probe_peer_id_readiness_goes_through_the_sidecar_not_a_literal_address(tmp_path, monkeypatch):
+    """An external node off the mesh listens on loopback only: readiness must FORWARD to its PeerId via the local
+    sidecar and Info() the returned listener, never TCP-dial a literal host:port."""
+    import json
+    cfg = tmp_path / "rw.json"
+    cfg.write_text(json.dumps({"remote_workers": [
+        {"name": "bw-q4a", "ssh": "bw", "launch": "x", "stop": "y", "probe_peer_id": "12D3KooWExample"}]}))
+    (w,) = sl._remote_workers_from_json(str(cfg))
+    assert w.probe_peer_id == "12D3KooWExample"
+    dialed = []
+    import client
+    monkeypatch.setattr(client, "_sidecar_forward", lambda pid, **kw: dialed.append(pid) or ("127.0.0.1", 40001))
+    monkeypatch.setattr(sl, "_grpc_info_ok", lambda h, p, timeout=3.0: (h, p) == ("127.0.0.1", 40001))
+    monkeypatch.setattr(sl.socket, "create_connection",
+                        lambda *a, **k: (_ for _ in ()).throw(AssertionError("literal dial")))
+    ctl = sl.RemoteSshController([w], log=lambda m: None)
+    assert ctl.is_ready() is True and dialed == ["12D3KooWExample"]
+    # an unreachable peer (FORWARD fails) is simply not ready
+    monkeypatch.setattr(client, "_sidecar_forward", lambda pid, **kw: (_ for _ in ()).throw(RuntimeError("no route")))
+    assert ctl.is_ready() is False
+
+
+def test_remote_worker_needs_probe_or_probe_peer_id(tmp_path):
+    import json
+    import pytest
+    cfg = tmp_path / "rw.json"
+    cfg.write_text(json.dumps({"remote_workers": [{"name": "n", "ssh": "s", "launch": "x", "stop": "y"}]}))
+    with pytest.raises(ValueError, match="probe"):
+        sl._remote_workers_from_json(str(cfg))
