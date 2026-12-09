@@ -370,9 +370,13 @@ class PillarPeerKeyResolver:
                 # unchanged. Only when the PeerId really derives from that peer's node key (the pillar checks
                 # this too; checked again here so a drifted projection cannot alias another peer's endpoint).
                 p2p_addr = _p2p_push_address(peer.get("endpoint"), pub_hex)
-                if p2p_addr:
+                if p2p_addr and new_addr_to_node.get(p2p_addr, node_id) == node_id:
                     new_addrs.add(p2p_addr)
                     new_addr_to_node[p2p_addr] = node_id
+                elif p2p_addr:
+                    # two node_ids with one key both claiming one PeerId: ambiguous pin -> register neither
+                    new_addrs.discard(p2p_addr)
+                    new_addr_to_node[p2p_addr] = ""
         for public_key in readers:
             # Peer authority wins on overlap. A reader key never gains peer
             # control authority merely because it appears in both projections.

@@ -52,10 +52,51 @@ def test_push_to_p2p_address_dials_own_sidecar_and_pins_the_registered_spki(monk
         return "channel"
     monkeypatch.setattr(worker._wtls, "open_pinned_channel", pinned)
     servicer = types.SimpleNamespace(
-        peer_resolver=types.SimpleNamespace(expected_spki=lambda a: "ab" * 32 if a == "p2p:12D3KooWNext" else None),
+        peer_resolver=types.SimpleNamespace(expected_spki=lambda a: "ab" * 32 if a == "p2p:12D3KooWNext" else None,
+                                            is_registered_address=lambda a: a in ("p2p:12D3KooWNext", "p2p:12D3KooWUnpinned")),
         refuse_unpinned_peers=False, _spki_unpinned_refusals=0, _spki_mismatch_refusals=0, _spki_probe_failures=0)
     assert worker.WorkerServicer._open_outbound_channel(servicer, "p2p:12D3KooWNext") == "channel"
     assert calls["fwd"] == ("12D3KooWNext", "/run/user/1000/nakshatra/p2p.sock")
     assert calls["pinned"] == ("127.0.0.1:40123", "ab" * 32)
     with pytest.raises(worker._wtls.PinError):
         worker.WorkerServicer._open_outbound_channel(servicer, "p2p:12D3KooWUnpinned")
+
+
+def test_unregistered_p2p_hop_is_refused_before_any_sidecar_forward_even_in_mode_a(monkeypatch):
+    """Review fix 2026-12-09: with NAKSHATRA_REFUSE_UNREGISTERED_PEERS=false the push-path SSRF check is skipped, so the
+    p2p branch itself must refuse an unregistered PeerId BEFORE asking the sidecar to dial it."""
+    import types
+    import worker
+    import client
+    monkeypatch.setattr(worker, "_own_p2p_socket", lambda: "/run/user/1000/nakshatra/p2p.sock")
+    monkeypatch.setattr(client, "_sidecar_forward",
+                        lambda *a, **k: (_ for _ in ()).throw(AssertionError("FORWARD for an unregistered peer")))
+    servicer = types.SimpleNamespace(
+        peer_resolver=types.SimpleNamespace(expected_spki=lambda a: "ab" * 32, is_registered_address=lambda a: False),
+        refuse_unpinned_peers=False, refuse_unregistered_peers=False,
+        _spki_unpinned_refusals=0, _spki_mismatch_refusals=0, _spki_probe_failures=0)
+    with pytest.raises(RuntimeError, match="not a registered peer endpoint"):
+        worker.WorkerServicer._open_outbound_channel(servicer, "p2p:12D3KooWAttackerChosen")
+
+
+def test_peer_stream_open_does_not_hold_the_peer_lock(monkeypatch):
+    """Review fix 2026-12-09: a slow libp2p FORWARD must not stall other sessions' cache access."""
+    import collections
+    import threading
+    import types
+    import worker
+    lock = threading.Lock()
+    seen = {}
+
+    def slow_open(address):
+        seen["lock_free_during_open"] = lock.acquire(blocking=False)
+        if seen["lock_free_during_open"]:
+            lock.release()
+        return types.SimpleNamespace(close=lambda: None, unary_unary=None)
+    servicer = types.SimpleNamespace(_peer_lock=lock, _peer_streams=collections.OrderedDict(),
+                                     _open_outbound_channel=slow_open, _peer_evictions=0)
+    monkeypatch.setattr(worker.pb_grpc, "NakshatraStub",
+                        lambda ch: types.SimpleNamespace(Inference=lambda gen: iter(())))
+    worker.WorkerServicer._get_peer_stream(servicer, "p2p:12D3KooWNext", "principal")
+    assert seen["lock_free_during_open"] is True
+    assert ("p2p:12D3KooWNext", "principal") in servicer._peer_streams

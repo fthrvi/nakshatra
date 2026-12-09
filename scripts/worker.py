@@ -23,6 +23,7 @@ import hmac
 import json
 import math
 import os
+import stat
 import platform
 import plistlib
 import queue
@@ -1203,7 +1204,11 @@ def _own_p2p_socket() -> str:
     """This worker's own libp2p sidecar control socket (NAKSHATRA_P2P_SOCKET, or the uid-owned release default), or ""."""
     try:
         from client_defaults import resolve_p2p_socket
-        return resolve_p2p_socket() or ""
+        path = resolve_p2p_socket() or ""
+        if not path:
+            return ""
+        info = os.lstat(path)
+        return path if stat.S_ISSOCK(info.st_mode) and info.st_uid == os.getuid() else ""
     except Exception:
         return ""
 
@@ -2142,6 +2147,10 @@ class WorkerServicer(pb_grpc.NakshatraServicer):
             # mandatory on this path: the loopback forward is a byte pipe, not an identity.
             if not _TLS_AVAILABLE:
                 raise RuntimeError("libp2p push requires TLS (nakshatra_tls unavailable)")
+            # Registered-peer check is UNCONDITIONAL here (NAKSHATRA_REFUSE_UNREGISTERED_PEERS=false must not let a
+            # caller make this node's sidecar FORWARD/dial an arbitrary PeerId).
+            if self.peer_resolver is None or not self.peer_resolver.is_registered_address(address):
+                raise RuntimeError(f"libp2p push refused: {address!r} is not a registered peer endpoint")
             sock = _own_p2p_socket()
             if not sock:
                 raise RuntimeError("libp2p push requires this worker's sidecar (NAKSHATRA_P2P_SOCKET)")
@@ -2197,11 +2206,21 @@ class WorkerServicer(pb_grpc.NakshatraServicer):
         end); opening a fresh stream may evict the oldest. Eviction
         closes the request side (None sentinel) and the channel.
         """
+        cache_key = (address, owner_principal)
         with self._peer_lock:
-            cache_key = (address, owner_principal)
             cached = self._peer_streams.get(cache_key)
             if cached is not None:
                 self._peer_streams.move_to_end(cache_key)
+                return cached[1], cached[2]
+        # 2026-12-09: open the channel OUTSIDE _peer_lock. A libp2p next hop blocks on the sidecar FORWARD (up to its
+        # ~15 s direct wait); holding the lock across that stalled every other session's push, eviction and stats.
+        channel = self._open_outbound_channel(address)
+        with self._peer_lock:
+            cached = self._peer_streams.get(cache_key)
+            if cached is not None:          # another thread won the race: use its stream, close ours
+                self._peer_streams.move_to_end(cache_key)
+                try: channel.close()
+                except Exception: pass
                 return cached[1], cached[2]
             # 2026-05-21 SPKI Phase 3.3 + 3.4 + 3.5: pin the outbound
             # TLS handshake against the SPKI hash the pillar attests
@@ -2211,8 +2230,7 @@ class WorkerServicer(pb_grpc.NakshatraServicer):
             # push_failed: error message that lets the client downgrade
             # the session. spki_pin_mismatch audit emission lives in
             # _open_outbound_channel so it fires before the exception
-            # propagates.
-            channel = self._open_outbound_channel(address)
+            # propagates. (The channel itself is opened above, outside the lock.)
             stub = pb_grpc.NakshatraStub(channel)
             req_q: queue.Queue = queue.Queue()
 

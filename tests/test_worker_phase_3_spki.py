@@ -498,3 +498,16 @@ def test_p2p_push_address_ignores_malformed_or_untyped_endpoints():
          "endpoint": {"kind": "libp2p-activation-v1", "peer_id": "has space"}},
     ])
     assert not any(a.startswith("p2p:") for a in r.known_addresses())
+
+
+def test_p2p_push_address_claimed_by_two_node_ids_registers_neither():
+    """Review hardening 2026-12-09: one key under two node_ids would make the pin ambiguous."""
+    pub = "55" * 32
+    pid = _real_peer_id(pub)
+    ep = {"kind": "libp2p-activation-v1", "peer_id": pid}
+    r = _refresh_with([
+        {"node_id": "one", "public_key_hex": pub, "address": "h:1", "peer_spki_hash": VALID_SPKI_A, "endpoint": ep},
+        {"node_id": "two", "public_key_hex": pub, "address": "h:2", "peer_spki_hash": VALID_SPKI_B, "endpoint": ep},
+    ])
+    assert r.is_registered_address(f"p2p:{pid}") is False
+    assert r.expected_spki(f"p2p:{pid}") is None
