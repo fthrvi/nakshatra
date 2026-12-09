@@ -80,7 +80,9 @@ except ImportError:
 # disjoint id ranges, so the union never false-stops either model:
 #   Llama-3: 128001 <|end_of_text|>, 128008 <|eom_id|>, 128009 <|eot_id|>
 #   Qwen3:   151643 <|endoftext|>,   151645 <|im_end|>   (ChatML end-of-turn — needed for chat)
-LLAMA3_EOS_IDS = {128001, 128008, 128009, 151643, 151645}
+#   Qwen4:   248044 <|endoftext|>,   248046 <|im_end|>   (~248k vocab, above both ranges; 2026-12-08 —
+#            without these a qwen4exp chain ran past the answer into "<|im_end|><|endoftext|>…")
+LLAMA3_EOS_IDS = {128001, 128008, 128009, 151643, 151645, 248044, 248046}
 
 # One worker step normally has five minutes to answer. A standby worker gets
 # an additive allowance on its first inference RPC only: loading the slice is
