@@ -2199,3 +2199,13 @@ def test_passthrough_default_max_tokens_is_an_opt_in_migration_lever(tmp_path):
                                                  "max_completion_tokens": 50})
             assert "max_tokens" not in h.captured["body"]             # other spelling respected
     assert _pt_registry(tmp_path, "http://x:1")["qwen3-14b-local"].default_max_tokens is None
+
+
+def test_push_entry_adds_use_streaming_push_and_default_does_not():
+    backend = ns.ChainChatBackend.__new__(ns.ChainChatBackend)
+    backend._scripts = "/s"
+    backend._tokenizer_socket = lambda *a, **k: ""
+    e = ns.ModelEntry(name="m", tokenizer_gguf="t", registry_url="http://p", push=True)
+    assert "--use-streaming-push" in backend._cmd(e, "p", 4)
+    e.push = False
+    assert "--use-streaming-push" not in backend._cmd(e, "p", 4)

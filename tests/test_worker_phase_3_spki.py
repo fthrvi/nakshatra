@@ -462,3 +462,39 @@ def test_auth_stats_surfaces_spki_counters():
     assert stats["spki_unpinned_refusals"] == 3
     assert stats["spki_mismatch_refusals"] == 1
     assert stats["spki_probe_failures"] == 7
+
+
+# ── 2026-12-09 libp2p push: a typed endpoint registers "p2p:<PeerId>" ─────────
+
+
+def _real_peer_id(pub_hex):
+    from sidecar_key import peer_id_from_node_pub
+    return peer_id_from_node_pub(pub_hex)
+
+
+def test_p2p_push_address_is_registered_and_pinned_only_for_a_derived_peer_id():
+    pub_a, pub_b = "11" * 32, "22" * 32
+    pid_a = _real_peer_id(pub_a)
+    r = _refresh_with([
+        {"node_id": "bw-q4a", "public_key_hex": pub_a, "address": "127.0.0.1:5641",
+         "peer_spki_hash": VALID_SPKI_A,
+         "endpoint": {"kind": "libp2p-activation-v1", "peer_id": pid_a}},
+        # b claims a's PeerId: must NOT alias a's endpoint (and must not steal its pin)
+        {"node_id": "evil", "public_key_hex": pub_b, "address": "127.0.0.1:5642",
+         "peer_spki_hash": VALID_SPKI_B,
+         "endpoint": {"kind": "libp2p-activation-v1", "peer_id": pid_a}},
+    ])
+    assert r.is_registered_address(f"p2p:{pid_a}") is True
+    assert r.expected_spki(f"p2p:{pid_a}") == VALID_SPKI_A
+    assert r.is_registered_address(f"p2p:{_real_peer_id(pub_b)}") is False   # b never advertised its own
+
+
+def test_p2p_push_address_ignores_malformed_or_untyped_endpoints():
+    pub = "33" * 32
+    r = _refresh_with([
+        {"node_id": "n1", "public_key_hex": pub, "address": "h:1",
+         "endpoint": {"kind": "other", "peer_id": _real_peer_id(pub)}},
+        {"node_id": "n2", "public_key_hex": "44" * 32, "address": "h:2",
+         "endpoint": {"kind": "libp2p-activation-v1", "peer_id": "has space"}},
+    ])
+    assert not any(a.startswith("p2p:") for a in r.known_addresses())

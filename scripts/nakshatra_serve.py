@@ -202,6 +202,7 @@ class ModelEntry:
     # Nakshatra engine's own llama-tokenize (engine/tools/engine_tokenizer_daemon.py). When set,
     # the gateway always runs that resident daemon for this model, regardless of NKS_TOKENIZER_DAEMON.
     tokenizer_engine_bin: Optional[str] = None
+    push: bool = False      # opt-in server-to-server push (--use-streaming-push); client downgrades when unsafe
     engine_timeout_s: Optional[float] = None
     # engine_url entries on the /v1/chat/completions surface: forward the request
     # to the engine as a byte-faithful reverse proxy — only `model` is rewritten —
@@ -301,7 +302,8 @@ def _load_models(path: str, *, enforce_ledger: Optional[bool] = None) -> dict[st
             engine_timeout_s=raw.get("engine_timeout_s"),
             passthrough=bool(raw.get("passthrough", True)),
             default_max_tokens=raw.get("default_max_tokens"),
-            tokenizer_engine_bin=raw.get("tokenizer_engine_bin"))
+            tokenizer_engine_bin=raw.get("tokenizer_engine_bin"),
+            push=bool(raw.get("push", False)))
     return registry
 
 
@@ -810,6 +812,8 @@ class ChainChatBackend(ChatBackend):
                "--model-path", entry.tokenizer_gguf,
                "--prompt", prompt, "--max-tokens", str(max_tokens),
                "--use-streaming"]
+        if getattr(entry, "push", False):
+            cmd.append("--use-streaming-push")
         tls_mode = os.environ.get("NAKSHATRA_CHAIN_TLS_MODE", "").strip().lower()
         if tls_mode:
             if tls_mode not in {"off", "auto", "required"}:

@@ -406,7 +406,8 @@ def test_sidecar_forward_socket_and_spki_preservation():
     assert control.timeout > cli.SIDECAR_DIRECT_WAIT_S
     assert (resolved["address"], resolved["port"]) == ("127.0.0.1", 43123)
     assert resolved[cli._CLIENT_DIAL_ADDRESS] == "127.0.0.1:43123"
-    assert resolved[cli._PUSH_DIAL_ADDRESS] is None
+    # an upstream WORKER reaches this hop through its own sidecar by PeerId; the hub's listener is never sent
+    assert resolved[cli._PUSH_DIAL_ADDRESS] == f"p2p:{PEER_ID}"
     assert resolved["peer_spki_hash"] == SPKI
     assert spec["address"] == ""  # resolution does not rewrite registry identity
 
@@ -506,8 +507,8 @@ def test_typed_hop_can_never_fall_back_to_legacy_address_for_push():
         resolved = cli._resolve_activation_endpoint(spec)
 
     assert resolved[cli._CLIENT_DIAL_ADDRESS] == "127.0.0.1:43123"
-    with pytest.raises(RuntimeError, match="client-relayed streaming"):
-        cli._push_dial_address(resolved)
+    # push goes to the PeerId, never to the stale literal address nor the hub's loopback listener
+    assert cli._push_dial_address(resolved) == f"p2p:{PEER_ID}"
 
 
 def test_push_gate_identifies_only_typed_downstream_hops():
@@ -573,7 +574,7 @@ def test_recovery_rebuild_downgrades_push_when_alternate_is_typed(capsys):
     assert cli._apply_streaming_push_gate(
         True, rebuilt, context="recovery") is False
     assert resolved_alternate[cli._CLIENT_DIAL_ADDRESS] == "127.0.0.1:43123"
-    assert resolved_alternate[cli._PUSH_DIAL_ADDRESS] is None
+    assert resolved_alternate[cli._PUSH_DIAL_ADDRESS] == f"p2p:{PEER_ID}"
     forward.assert_called_once_with(
         PEER_ID, socket_path=None, require_uid_owned=False)
     assert "[recovery] WARNING" in capsys.readouterr().err
@@ -808,3 +809,22 @@ def test_spki_index_supports_node_and_peer_identity_keys():
         index = cli._fetch_spki_index("http://pillar")
     assert index["worker-a"] == SPKI
     assert index[PEER_ID] == SPKI
+
+
+def test_push_gate_allows_typed_downstream_when_the_pusher_has_its_own_sidecar(capsys):
+    """2026-12-09: a typed hop is a valid push target when the worker BEFORE it advertises 'rpc_push_p2p'."""
+    class P2PInfo:
+        protocol_capabilities = ["rpc_push", "rpc_push_p2p"]
+
+    class PlainInfo:
+        protocol_capabilities = ["rpc_push"]
+
+    with patch.object(cli, "_sidecar_forward", return_value=("127.0.0.1", 43123)):
+        first = cli._resolve_activation_endpoint({
+            "id": "first", "endpoint": _endpoint(), "peer_spki_hash": SPKI, "address": "", "port": 0})
+        last = cli._resolve_activation_endpoint({
+            "id": "last", "endpoint": _endpoint(), "peer_spki_hash": SPKI, "address": "", "port": 0})
+    assert cli._apply_streaming_push_gate(True, [(first, object(), P2PInfo()), (last, object(), PlainInfo())]) is True
+    # only the PUSHER's capability matters: a last hop without a sidecar is fine, a first hop without one is not
+    assert cli._apply_streaming_push_gate(True, [(first, object(), PlainInfo()), (last, object(), P2PInfo())]) is False
+    assert "lacks 'rpc_push_p2p'" in capsys.readouterr().err

@@ -194,6 +194,27 @@ def build_grpc_auth_header(
 # ── Pillar peer-key resolver ─────────────────────────────────────────
 
 
+P2P_PUSH_PREFIX = "p2p:"
+
+
+def _p2p_push_address(endpoint, pub_hex: str) -> str:
+    """``"p2p:<PeerId>"`` for a peer's typed libp2p activation endpoint, or "" (absent, malformed, or a PeerId
+    that does not derive from ``pub_hex``)."""
+    if not isinstance(endpoint, dict) or endpoint.get("kind") != "libp2p-activation-v1":
+        return ""
+    peer_id = str(endpoint.get("peer_id") or "").strip()
+    if (not peer_id or len(peer_id) > 160 or not peer_id.isascii()
+            or any(ch.isspace() or ord(ch) < 33 for ch in peer_id)):
+        return ""
+    try:
+        from sidecar_key import peer_id_from_node_pub
+        if peer_id_from_node_pub(str(pub_hex or "").strip().lower()) != peer_id:
+            return ""
+    except Exception:
+        return ""
+    return P2P_PUSH_PREFIX + peer_id
+
+
 class PillarPeerKeyResolver:
     """Caches ``node_id → public_key_hex`` from the pillar's ``GET /peers``
     projection. Background thread refreshes every ``refresh_interval_s``.
@@ -344,6 +365,14 @@ class PillarPeerKeyResolver:
                 new_spki[node_id] = spki_in
                 if address:
                     new_addr_to_node[address] = node_id
+                # 2026-12-09 libp2p push: a peer that advertises a typed activation endpoint is ALSO registered
+                # under the address "p2p:<PeerId>", so the SSRF allowlist and SPKI pinning cover a push to it
+                # unchanged. Only when the PeerId really derives from that peer's node key (the pillar checks
+                # this too; checked again here so a drifted projection cannot alias another peer's endpoint).
+                p2p_addr = _p2p_push_address(peer.get("endpoint"), pub_hex)
+                if p2p_addr:
+                    new_addrs.add(p2p_addr)
+                    new_addr_to_node[p2p_addr] = node_id
         for public_key in readers:
             # Peer authority wins on overlap. A reader key never gains peer
             # control authority merely because it appears in both projections.

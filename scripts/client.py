@@ -938,7 +938,9 @@ def _resolve_activation_endpoint(spec: dict, *, socket_path: str | None = None,
     resolved["port"] = port
     dial_host = f"[{host}]" if ":" in host else host
     resolved[_CLIENT_DIAL_ADDRESS] = f"{dial_host}:{port}"
-    resolved[_PUSH_DIAL_ADDRESS] = None
+    # A remote UPSTREAM worker reaches this hop through its OWN sidecar, by PeerId (worker 'rpc_push_p2p').
+    # The hub's FORWARD listener above is never sent to a worker.
+    resolved[_PUSH_DIAL_ADDRESS] = f"p2p:{endpoint['peer_id']}"
     return resolved
 
 
@@ -956,10 +958,17 @@ def _push_dial_address(resolved_hop: dict) -> str:
 
 
 def _typed_push_downstream_workers(sorted_stubs: list) -> list[str]:
-    """Return typed hops that a push-mode worker, rather than the hub, would dial."""
-    return [w.get("id") or w.get("node_id") or "<unknown>"
-            for w, _, _ in sorted_stubs[1:]
-            if _parse_activation_endpoint(w.get("endpoint")) is not None]
+    """Return typed hops that a push-mode worker would dial but whose UPSTREAM worker cannot reach them over
+    libp2p (it does not advertise 'rpc_push_p2p', i.e. has no sidecar of its own). Those force client relay."""
+    out = []
+    for i in range(1, len(sorted_stubs)):
+        w = sorted_stubs[i][0]
+        if _parse_activation_endpoint(w.get("endpoint")) is None:
+            continue
+        pusher_caps = getattr(sorted_stubs[i - 1][2], "protocol_capabilities", ()) or ()
+        if "rpc_push_p2p" not in pusher_caps:
+            out.append(w.get("id") or w.get("node_id") or "<unknown>")
+    return out
 
 
 def _apply_streaming_push_gate(use_streaming_push: bool, sorted_stubs: list,
@@ -990,8 +999,8 @@ def _apply_streaming_push_gate(use_streaming_push: bool, sorted_stubs: list,
     if typed_downstream:
         print(
             f"[{context}] WARNING: push requested with typed activation "
-            f"downstream hops {typed_downstream}; hub-side FORWARD listeners "
-            "cannot be dialed from remote workers — downgrading session to "
+            f"downstream hops {typed_downstream} whose upstream worker lacks "
+            "'rpc_push_p2p' (no sidecar of its own) — downgrading session to "
             "streaming-only (client relays per-step).",
             file=sys.stderr,
         )

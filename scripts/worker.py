@@ -1199,6 +1199,15 @@ def free_vram_reload_gate(min_free_mib: int, query=None):
     return gate
 
 
+def _own_p2p_socket() -> str:
+    """This worker's own libp2p sidecar control socket (NAKSHATRA_P2P_SOCKET, or the uid-owned release default), or ""."""
+    try:
+        from client_defaults import resolve_p2p_socket
+        return resolve_p2p_socket() or ""
+    except Exception:
+        return ""
+
+
 class IdleDaemonController:
     """Keep the heavyweight daemon resident only while it is being used.
 
@@ -2125,6 +2134,20 @@ class WorkerServicer(pb_grpc.NakshatraServicer):
         Returns a ``grpc.Channel`` on success. Caller is responsible
         for closing it (LRU eviction in ``_get_peer_stream``).
         """
+        dial_address = address
+        if address.startswith("p2p:"):
+            # 2026-12-09 libp2p push: the next hop is an external node reachable only through Nakshatra. The
+            # registered-address check already ran on "p2p:<PeerId>"; dial it through THIS node's sidecar FORWARD
+            # and pin the SPKI the pillar attests for that PeerId (looked up below by the p2p: address). TLS is
+            # mandatory on this path: the loopback forward is a byte pipe, not an identity.
+            if not _TLS_AVAILABLE:
+                raise RuntimeError("libp2p push requires TLS (nakshatra_tls unavailable)")
+            sock = _own_p2p_socket()
+            if not sock:
+                raise RuntimeError("libp2p push requires this worker's sidecar (NAKSHATRA_P2P_SOCKET)")
+            from client import _sidecar_forward
+            host, port = _sidecar_forward(address[len("p2p:"):], socket_path=sock)
+            dial_address = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
         if not _TLS_AVAILABLE:
             # No TLS module — legacy Mode-A bringup. The Phase 2 boot
             # path already emitted a WARN; just open insecure.
@@ -2134,8 +2157,11 @@ class WorkerServicer(pb_grpc.NakshatraServicer):
         expected = (self.peer_resolver.expected_spki(address)
                     if self.peer_resolver is not None else None)
         try:
+            if dial_address != address and not expected:
+                # never "fall through to plaintext" on the libp2p path, whatever refuse_unpinned says
+                raise _wtls.PinError("unpinned_peer", address=address)
             return _wtls.open_pinned_channel(
-                address, expected,
+                dial_address, expected,
                 refuse_unpinned=self.refuse_unpinned_peers,
             )
         except _wtls.PinError as e:
@@ -2485,7 +2511,8 @@ class WorkerServicer(pb_grpc.NakshatraServicer):
                 # enforced for peers even while paid admission remains off.
                 "truncate_session_owner",
                 "kv_residency_epoch_v1",
-            ] + (list(_paid.PAID_CAPABILITIES)
+            ] + (["rpc_push_p2p"] if _own_p2p_socket() else [])
+              + (list(_paid.PAID_CAPABILITIES)
                  if (self.paid_admission is not None
                      and self.paid_admission.ready) else [])
               + _control_version_caps(), self.arch),
