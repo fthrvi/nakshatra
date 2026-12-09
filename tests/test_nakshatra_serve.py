@@ -747,10 +747,15 @@ def test_render_prompt_qwen_family_uses_chatml():
 
 
 def test_render_prompt_qwen4exp_matches_the_gguf_template_shape():
-    entry = ns.ModelEntry(name="x", tokenizer_gguf="t", chain_yaml="c", details={"family": "qwen4exp"})
+    entry = ns.ModelEntry(name="x", tokenizer_gguf="t", chain_yaml="c", details={"family": "qwen4exp"},
+                          think=True)
     out = ns._render_prompt([{"role": "user", "content": "hi"}], entry)
     assert out == ("<|im_start|>system\nReasoning effort is set to high.<|im_end|>\n"
                    "<|im_start|>user\nhi<|im_end|>\n<|im_start|>assistant\n<think>")
+    # think: false -> the template's non-thinking form (empty think block, answer starts at once)
+    entry.think = False
+    assert ns._render_prompt([{"role": "user", "content": "hi"}], entry).endswith(
+        "<|im_start|>assistant\n<think></think>")
     # qwen3 families are untouched by the qwen4 branch
     e3 = ns.ModelEntry(name="x", tokenizer_gguf="t", chain_yaml="c", details={"family": "qwen3moe"})
     assert "Reasoning effort" not in ns._render_prompt([{"role": "user", "content": "hi"}], e3)

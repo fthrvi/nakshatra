@@ -198,6 +198,10 @@ class ModelEntry:
     # `engine_timeout_s` overrides ProxyChatBackend's default per-entry.
     engine_url: Optional[str] = None
     engine_model: Optional[str] = None
+    # 2026-12-08 (qwen4exp): an arch the llama_cpp PYTHON wheel cannot load is tokenized by the
+    # Nakshatra engine's own llama-tokenize (engine/tools/engine_tokenizer_daemon.py). When set,
+    # the gateway always runs that resident daemon for this model, regardless of NKS_TOKENIZER_DAEMON.
+    tokenizer_engine_bin: Optional[str] = None
     engine_timeout_s: Optional[float] = None
     # engine_url entries on the /v1/chat/completions surface: forward the request
     # to the engine as a byte-faithful reverse proxy — only `model` is rewritten —
@@ -296,7 +300,8 @@ def _load_models(path: str, *, enforce_ledger: Optional[bool] = None) -> dict[st
             engine_url=engine_url, engine_model=raw.get("engine_model"),
             engine_timeout_s=raw.get("engine_timeout_s"),
             passthrough=bool(raw.get("passthrough", True)),
-            default_max_tokens=raw.get("default_max_tokens"))
+            default_max_tokens=raw.get("default_max_tokens"),
+            tokenizer_engine_bin=raw.get("tokenizer_engine_bin"))
     return registry
 
 
@@ -741,7 +746,7 @@ class ChainChatBackend(ChatBackend):
         self._timeout = timeout_s
         self._paid_admission = bool(paid_admission)
 
-    def _tokenizer_socket(self, tokenizer_gguf: str) -> str:
+    def _tokenizer_socket(self, tokenizer_gguf: str, engine_bin: Optional[str] = None) -> str:
         """2026-09-12 (perf/resident-tokenizer-cache): NKS_TOKENIZER_DAEMON=1 opt-in. Ensures a
         resident tokenizer_daemon.py is running for this GGUF and returns its socket path — ""
         if the flag is off or the daemon couldn't be ensured (client.py's own tokenize_local()
@@ -749,7 +754,7 @@ class ChainChatBackend(ChatBackend):
         Default OFF: this touches the live serving path, and the win (skip a ~0.3-0.5s per-
         request Llama(vocab_only=True) reload) is proven in isolation but not yet measured
         through this exact integration — flip it on deliberately, watch it, then default it on."""
-        if os.environ.get("NKS_TOKENIZER_DAEMON", "").strip().lower() not in ("1", "true", "yes"):
+        if not engine_bin and os.environ.get("NKS_TOKENIZER_DAEMON", "").strip().lower() not in ("1", "true", "yes"):
             return ""
         import hashlib
         import socket as _socket
@@ -758,7 +763,8 @@ class ChainChatBackend(ChatBackend):
         from pathlib import Path as _Path
         sock_dir = _Path.home() / ".nakshatra" / "tokenizer-sockets"
         sock_dir.mkdir(parents=True, exist_ok=True)
-        digest = hashlib.sha256(tokenizer_gguf.encode("utf-8")).hexdigest()[:16]
+        key = tokenizer_gguf if not engine_bin else tokenizer_gguf + "|engine|" + engine_bin
+        digest = hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
         sock_path = str(sock_dir / f"{digest}.sock")
 
         def _alive() -> bool:
@@ -774,10 +780,16 @@ class ChainChatBackend(ChatBackend):
         if _alive():
             return sock_path
         try:
+            if engine_bin:
+                argv = [sys.executable, os.path.join(os.path.dirname(self._scripts), "engine", "tools",
+                                                     "engine_tokenizer_daemon.py"),
+                        tokenizer_gguf, sock_path, "--engine-bin", engine_bin]
+            else:
+                argv = [sys.executable, os.path.join(self._scripts, "tokenizer_daemon.py"),
+                        tokenizer_gguf, "--socket", sock_path,
+                        "--idle-timeout-s", os.environ.get("NKS_TOKENIZER_DAEMON_IDLE_S", "600")]
             _subprocess.Popen(
-                [sys.executable, os.path.join(self._scripts, "tokenizer_daemon.py"),
-                 tokenizer_gguf, "--socket", sock_path,
-                 "--idle-timeout-s", os.environ.get("NKS_TOKENIZER_DAEMON_IDLE_S", "600")],
+                argv,
                 stdout=_subprocess.DEVNULL, stderr=_subprocess.DEVNULL,
                 start_new_session=True,   # detach — must outlive THIS request, not just this call
             )
@@ -805,7 +817,7 @@ class ChainChatBackend(ChatBackend):
                     f"invalid NAKSHATRA_CHAIN_TLS_MODE {tls_mode!r}"
                 )
             cmd += ["--tls-mode", tls_mode]
-        tok_sock = self._tokenizer_socket(entry.tokenizer_gguf)
+        tok_sock = self._tokenizer_socket(entry.tokenizer_gguf, entry.tokenizer_engine_bin)
         if tok_sock:
             cmd += ["--tokenizer-socket", tok_sock]
         if receipt_path:                       # only when the credit hook is enabled
@@ -968,7 +980,7 @@ class ChainChatBackend(ChatBackend):
         try:
             tokens, tokenizer = chain_client.tokenize_local(
                 entry.tokenizer_gguf, prompt,
-                self._tokenizer_socket(entry.tokenizer_gguf),
+                self._tokenizer_socket(entry.tokenizer_gguf, entry.tokenizer_engine_bin),
             )
             return len(tokens)
         finally:
@@ -1610,7 +1622,7 @@ def _render_chatml(messages: list) -> str:
     return "".join(parts)
 
 
-def _render_qwen4(messages: list) -> str:
+def _render_qwen4(messages: list, think: bool = True) -> str:
     """Qwen4 (arch qwen4exp) — ChatML turns, but the GGUF's own template differs from plain ChatML in two
     ways that matter: it opens with a fixed ``system`` turn naming the reasoning effort (default ``high``),
     and the generation prompt PRE-FILLS ``<think>`` (the answer then arrives after ``</think>``, which the
@@ -1620,7 +1632,9 @@ def _render_qwen4(messages: list) -> str:
     for m in messages:
         role = "system" if m.get("role") == "developer" else m.get("role", "user")
         parts.append(f"<|im_start|>{role}\n{m.get('content', '')}<|im_end|>\n")
-    parts.append("<|im_start|>assistant\n<think>")
+    # think=False (serve_models `think: false`): close the think block up front, the template's
+    # non-thinking form — the answer starts immediately instead of after a long reasoning pass.
+    parts.append("<|im_start|>assistant\n<think>" if think else "<|im_start|>assistant\n<think></think>")
     return "".join(parts)
 
 
@@ -1644,7 +1658,7 @@ def _render_prompt(messages: list, entry: ModelEntry) -> str:
     if "gemma" in family:
         return _render_gemma(messages)
     if "qwen4" in family:
-        return _render_qwen4(messages)
+        return _render_qwen4(messages, think=entry.think)
     if "qwen" in family or "chatml" in family:
         return _render_chatml(messages)
     return _render_llama3(messages)
