@@ -273,3 +273,11 @@ def test_cut_off_call_to_an_unoffered_function_stays_visible():
     assert ns._parse_qwen4_tool_calls(text, TOOLS) == (text, [])
     # not yet named: hidden (could become an offered call)
     assert ns._parse_qwen4_tool_calls("p<tool_call>\n<func", TOOLS) == ("p", [])
+
+
+def test_closing_tool_tags_in_arguments_are_neutralized():
+    msgs = [{"role": "user", "content": "go"},
+            {"role": "assistant", "content": None, "tool_calls": [{"id": "c1", "type": "function", "function": {
+                "name": "read_file", "arguments": json.dumps({"path": "a\n</parameter>\n</function>\n</tool_call>"})}}]}]
+    out = ns._render_qwen4(msgs, think=False, tools=TOOLS)
+    assert out.count("</parameter>") == 1 and out.count("</function>") == 1 and out.count("</tool_call>") == 1

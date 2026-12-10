@@ -1691,7 +1691,7 @@ class ChatTemplateError(ValueError):
 # tokens. A WORD JOINER (U+2060) after the "<" keeps such text readable but no longer a marker.
 _QWEN4_MARKUP_RE = re.compile(
     r"<(?=\|[A-Za-z0-9_]+\|>)"                                   # <|im_end|>, <|endoftext|>, ...
-    r"|<(?=/?(?:think|tool_call|tool_response|tools)>)"            # exact template tags
+    r"|<(?=/?(?:think|tool_call|tool_response|tools|function|parameter)>)"  # exact template tags
     r"|<(?=(?:function|parameter)=[^>\n]*>)")
 
 
