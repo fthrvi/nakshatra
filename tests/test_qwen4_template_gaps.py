@@ -4,6 +4,7 @@ model's OWN embedded chat template (GGUF tokenizer.chat_template) with jinja2 fo
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -293,9 +294,39 @@ def test_bare_function_blocks_are_never_calls():
         assert ns._parse_qwen4_tool_calls(text, TOOLS) == (text, []), text
 
 
-def test_tokenizer_daemon_keeps_tool_call_markers_as_text():
-    src = (Path(__file__).resolve().parents[1] / "engine" / "tools" / "engine_tokenizer_daemon.py").read_text()
-    assert '"<tool_call>", "</tool_call>"' in src
+def test_tokenizer_daemon_keeps_tool_call_markers_as_text(tmp_path):
+    """Run the real daemon on a tiny GGUF vocab and detokenize: tool-call and think markers survive as
+    text, other CONTROL tokens (<|im_end|>) still render as nothing."""
+    gguf = pytest.importorskip("gguf")
+    import socket
+    import subprocess
+    import tempfile
+    import time
+    toks = ["a", "<tool_call>", "</tool_call>", "<|im_end|>", "<think>", "</think>", "b"]
+    model = tmp_path / "vocab.gguf"
+    w = gguf.GGUFWriter(str(model), "llama")
+    w.add_token_list(toks)
+    w.add_token_types([1, 3, 3, 3, 3, 3, 1])
+    w.write_header_to_file()
+    w.write_kv_data_to_file()
+    w.write_tensors_to_file()
+    w.close()
+    sock = os.path.join(tempfile.mkdtemp(), "t.sock")  # AF_UNIX path length limit: keep it short
+    daemon = Path(__file__).resolve().parents[1] / "engine" / "tools" / "engine_tokenizer_daemon.py"
+    proc = subprocess.Popen([sys.executable, str(daemon), str(model), sock, "--engine-bin", str(tmp_path)])
+    try:
+        for _ in range(100):
+            if os.path.exists(sock):
+                break
+            time.sleep(0.05)
+        with socket.socket(socket.AF_UNIX) as c:
+            c.connect(sock)
+            c.sendall(json.dumps({"op": "detokenize", "ids": [0, 1, 0, 2, 3, 4, 6, 5]}).encode() + b"\n")
+            reply = json.loads(c.makefile().readline())
+    finally:
+        proc.kill()
+        proc.wait()
+    assert reply == {"text": "a<tool_call>a</tool_call><think>b</think>"}
 
 
 def test_prose_mentioning_the_tag_is_never_a_call():
