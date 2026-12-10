@@ -717,6 +717,31 @@ def _parse_client_generated_count(stdout: str) -> int:
     return count
 
 
+_PROMPT_COUNT_RE = re.compile(r"^\[chain\] (\d{1,9}) prompt tokens\b")
+_EOS_STEP_RE = re.compile(r"^\[chain\] step \d{1,9}: EOS\b")
+
+
+def _parse_client_stats(stdout: str) -> tuple[int, int, bool]:
+    """(prompt tokens, generated tokens, stopped at end-of-sequence) from client.py's stdout. Missing
+    lines read as 0 / False: display and finish_reason only, never a failure or a charge."""
+    prompt = 0
+    eos = False
+    for line in stdout.splitlines():
+        m = _PROMPT_COUNT_RE.match(line)
+        if m:
+            prompt = int(m.group(1))
+        elif _EOS_STEP_RE.match(line):
+            eos = True
+    return prompt, _parse_client_generated_count(stdout), eos
+
+
+def _finish_reason(generated: int, max_tokens: int, eos: bool) -> str:
+    """OpenAI finish_reason: ``length`` when the reply used the whole token budget without ending
+    itself, else ``stop``. (Before 2026-12-09 every reply said ``stop``, so callers could not tell a
+    cut-off answer from a finished one.)"""
+    return "length" if (not eos and max_tokens > 0 and generated >= max_tokens) else "stop"
+
+
 def _quiet_unlink(path):
     try:
         os.unlink(path)
@@ -1220,6 +1245,7 @@ class ChainChatBackend(ChatBackend):
         config_owned = False
         prompt_tokens = 0
         generated_count = 0
+        paid_eos = False
         text = None
         client_stderr = ""
         claim_token = secrets.token_urlsafe(32)
@@ -1270,6 +1296,7 @@ class ChainChatBackend(ChatBackend):
                         f"paid client exited {out.returncode}")
                 text = _parse_client_output(out.stdout)
                 generated_count = _parse_client_generated_count(out.stdout)
+                paid_eos = _parse_client_stats(out.stdout)[2]
             finally:
                 token_file.close()
                 for fd in (progress_read, progress_write):
@@ -1289,7 +1316,8 @@ class ChainChatBackend(ChatBackend):
 
         return GenerationResult(
             text=text, eval_count=generated_count,
-            prompt_eval_count=prompt_tokens)
+            prompt_eval_count=prompt_tokens,
+            done_reason=_finish_reason(generated_count, int(max_tokens), paid_eos))
 
     def generate(self, entry, prompt, max_tokens, options):
         import subprocess, tempfile
@@ -1367,10 +1395,15 @@ class ChainChatBackend(ChatBackend):
                 # fail-open policy, while an unexpected exception surfaces.
                 hook.settle(rcpt)
                 _quiet_unlink(rcpt)
+        stdout_prompt, stdout_generated, eos = _parse_client_stats(out.stdout)
         return GenerationResult(
             text=text,
-            eval_count=eval_count if fail_closed else 0,
-            prompt_eval_count=prompt_eval_count if fail_closed else 0,
+            # Strict mode counts come from the settled receipt; otherwise from client.py's own
+            # summary lines (0 when absent, as before).
+            eval_count=eval_count if fail_closed else stdout_generated,
+            prompt_eval_count=prompt_eval_count if fail_closed else stdout_prompt,
+            done_reason=_finish_reason(eval_count if fail_closed else stdout_generated,
+                                       int(max_tokens), eos),
             credits_charged=charged if fail_closed else None,
         )
 
@@ -1387,10 +1420,20 @@ class ChainChatBackend(ChatBackend):
         proc = subprocess.Popen(self._cmd(entry, prompt, max_tokens),
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 text=True, env=self._client_env())
+        stats = options.get("_stream_stats") if isinstance(options, dict) else None
         try:
             for line in proc.stdout:
-                m = self._STEP_RE.search(line.rstrip("\n"))
+                line = line.rstrip("\n")
+                if stats is not None:
+                    pm = _PROMPT_COUNT_RE.match(line)
+                    if pm:
+                        stats["prompt"] = int(pm.group(1))
+                    elif _EOS_STEP_RE.match(line):
+                        stats["eos"] = True
+                m = self._STEP_RE.search(line)
                 if m:
+                    if stats is not None:
+                        stats["generated"] = stats.get("generated", 0) + 1
                     yield unescape_step_text(m.group(1))
         finally:
             proc.stdout.close()
@@ -1629,23 +1672,186 @@ def _render_chatml(messages: list) -> str:
     return "".join(parts)
 
 
-def _render_qwen4(messages: list, think: bool = True) -> str:
-    """Qwen4 (arch qwen4exp) — ChatML turns, but the GGUF's own template differs from plain ChatML in two
-    ways that matter: it opens with a fixed ``system`` turn naming the reasoning effort (default ``high``),
-    and the generation prompt PRE-FILLS ``<think>`` (the answer then arrives after ``</think>``, which the
-    /v1 think-split already handles for a closing-tag-only stream). Text-only turns; tool calls and
-    assistant reasoning history are not rendered here (the embedded template covers those)."""
-    parts = ["<|im_start|>system\nReasoning effort is set to high.<|im_end|>\n"]
+class ChatTemplateError(ValueError):
+    """A request the model's chat template cannot express (answered 400, never sent to the chain)."""
+
+
+def _qwen4_content(content) -> str:
+    """Qwen4 template ``render_content``: a string, or a list of text parts. Media parts are refused:
+    this gateway feeds text tokens only, so an image placeholder would reach the model with no image."""
+    if content is None:
+        return ""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        out = []
+        for item in content:
+            if isinstance(item, str):
+                out.append(item)
+            elif isinstance(item, dict) and item.get("type") == "text":
+                out.append(item.get("text") or "")
+            else:
+                kind = item.get("type") if isinstance(item, dict) else type(item).__name__
+                raise ChatTemplateError(f"unsupported content part type {kind!r} (text only)")
+        return "".join(out)
+    return json.dumps(content, ensure_ascii=False)
+
+
+def _qwen4_tool_spec(tool) -> dict:
+    if not isinstance(tool, dict):
+        raise ChatTemplateError("each tool must be a function schema object")
+    if tool.get("type") == "function" and "function" in tool:
+        return tool
+    if "function" in tool:
+        return {"type": "function", "function": tool["function"]}
+    return {"type": "function", "function": tool}
+
+
+def _qwen4_tool_calls(tool_calls) -> str:
+    """Template ``render_tool_calls``. OpenAI clients send ``arguments`` as a JSON STRING; the template
+    reads a dict, so decode it here (a non-object is refused rather than rendered wrongly)."""
+    out = []
+    for call in tool_calls or []:
+        if not isinstance(call, dict):
+            raise ChatTemplateError("tool_calls entries must be objects")
+        fn = call.get("function") if isinstance(call.get("function"), dict) else call
+        name = fn.get("name") or ""
+        args = fn.get("arguments")
+        if isinstance(args, str):
+            args = json.loads(args) if args.strip() else None
+        if args is not None and not isinstance(args, dict):
+            raise ChatTemplateError("tool call arguments must be a JSON object")
+        out.append(f"<tool_call>\n<function={name}>\n")
+        for arg_name, value in (args or {}).items():
+            out.append(f"<parameter={arg_name}>\n")
+            out.append(value if isinstance(value, str) else json.dumps(value, ensure_ascii=False))
+            out.append("\n</parameter>\n")
+        out.append("</function>\n</tool_call>")
+    return "".join(out)
+
+
+def _qwen4_order_tool_results(messages: list) -> list:
+    """Template rule: a run of ``tool`` messages is put in the order of the preceding assistant's
+    tool_calls, but only when every result names a call id that resolves (and is text); otherwise
+    input order is kept."""
+    out, pending, call_ids = [], [], []
+
+    def flush():
+        nonlocal pending
+        if pending and all(pos is not None for pos, _ in pending):
+            pending.sort(key=lambda x: x[0])
+        out.extend(m for _, m in pending)
+        pending = []
+
     for m in messages:
-        role = "system" if m.get("role") == "developer" else m.get("role", "user")
-        parts.append(f"<|im_start|>{role}\n{m.get('content', '')}<|im_end|>\n")
-    # think=False (serve_models `think: false`): close the think block up front, the template's
-    # non-thinking form — the answer starts immediately instead of after a long reasoning pass.
+        if m.get("role") != "tool":
+            flush()
+            if m.get("role") == "assistant":
+                call_ids = [str(c.get("id")) for c in (m.get("tool_calls") or [])
+                            if isinstance(c, dict) and c.get("id") is not None]
+            out.append(m)
+            continue
+        cid = m.get("tool_call_id")
+        pos = call_ids.index(str(cid)) if cid is not None and str(cid) in call_ids else None
+        content = m.get("content")
+        if content is not None and not isinstance(content, (str, list)):
+            pos = None
+        if isinstance(content, list) and any(
+                not (isinstance(p, str) or (isinstance(p, dict) and p.get("type") == "text"))
+                for p in content):
+            pos = None
+        pending.append((pos, m))
+    flush()
+    return out
+
+
+def _render_qwen4(messages: list, think: bool = True, tools: Optional[list] = None) -> str:
+    """Qwen4 (arch qwen4exp), following the GGUF's embedded ``tokenizer.chat_template``:
+
+    * a fixed opening ``system`` turn naming the reasoning effort — ``high`` when thinking, ``off``
+      when not (``think: false``) — followed, when the request carries ``tools``, by the template's
+      tool block (JSON schemas in ``<tools>`` and the ``<tool_call><function=…><parameter=…>`` format);
+    * assistant history as ``<think>reasoning</think>content`` plus its rendered ``tool_calls``;
+    * ``tool`` results as their own ``tool`` turns, reordered to the calls' order when ids resolve;
+    * a generation prompt that PRE-FILLS ``<think>`` (closed at once when thinking is off).
+
+    Before 2026-12-09 this rendered text turns only: tool calls and results were dropped (an agent's
+    second step never saw what its tools returned) and ``think: false`` still said "effort high".
+    Message text is not escaped (the template does not either; the gateway tokenizes the string)."""
+    effort = "high" if think else "off"
+    head = f"<|im_start|>system\nReasoning effort is set to {effort}."
+    if tools:
+        head += ("\n\n# Tools\n\nYou may call one or more functions to assist with the user query.\n\n"
+                 "You are provided with function signatures within <tools></tools> XML tags:\n<tools>\n")
+        for tool in tools:
+            head += json.dumps(_qwen4_tool_spec(tool), ensure_ascii=False) + "\n"
+        head += ("</tools>\n\nIf you choose to call a function, use exactly this format:\n"
+                 "<tool_call>\n<function={function-name}>\n<parameter={parameter-name}>\n"
+                 "{parameter-value}\n</parameter>\n</function>\n</tool_call>")
+    parts = [head + "<|im_end|>\n"]
+    for m in _qwen4_order_tool_results(messages):
+        role = m.get("role", "user")
+        role = "system" if role == "developer" else role
+        if role in ("system", "user"):
+            parts.append(f"<|im_start|>{role}\n{_qwen4_content(m.get('content'))}<|im_end|>\n")
+        elif role == "assistant":
+            reasoning = m.get("reasoning_content", m.get("reasoning"))
+            reasoning = _qwen4_content(reasoning).strip() if reasoning is not None else ""
+            content = _qwen4_content(m.get("content")).strip()
+            parts.append(f"<|im_start|>assistant\n<think>{reasoning}</think>{content}"
+                         f"{_qwen4_tool_calls(m.get('tool_calls'))}<|im_end|>\n")
+        elif role == "tool":
+            parts.append(f"<|im_start|>tool\n{_qwen4_content(m.get('content'))}\n<|im_end|>\n")
+        else:
+            raise ChatTemplateError(f"unsupported message role {m.get('role')!r}")
     parts.append("<|im_start|>assistant\n<think>" if think else "<|im_start|>assistant\n<think></think>")
     return "".join(parts)
 
 
-def _render_prompt(messages: list, entry: ModelEntry) -> str:
+_QWEN4_CALL_RE = re.compile(r"<tool_call>\s*<function=([^>\n]+)>(.*?)</function>\s*</tool_call>", re.S)
+_QWEN4_PARAM_RE = re.compile(r"<parameter=([^>\n]+)>\n?(.*?)\n?</parameter>", re.S)
+
+
+def _parse_qwen4_tool_calls(text: str, tools: Optional[list]) -> tuple[str, list]:
+    """Split a Qwen4 reply into (content, OpenAI ``tool_calls``). A parameter value is decoded as JSON
+    unless the tool's schema says it is a string (so ``"42"`` for a string field stays text). Only
+    functions the request offered are accepted; anything else stays in the content, untouched."""
+    offered = {}
+    for tool in tools or []:
+        try:
+            fn = _qwen4_tool_spec(tool)["function"]
+        except ChatTemplateError:
+            continue
+        if isinstance(fn, dict) and fn.get("name"):
+            offered[fn["name"]] = ((fn.get("parameters") or {}).get("properties") or {})
+    calls, kept, last = [], [], 0
+    for m in _QWEN4_CALL_RE.finditer(text):
+        name = m.group(1).strip()
+        if name not in offered:
+            continue
+        args = {}
+        for pm in _QWEN4_PARAM_RE.finditer(m.group(2)):
+            key, raw = pm.group(1).strip(), pm.group(2)
+            if (offered[name].get(key) or {}).get("type") == "string":
+                args[key] = raw
+                continue
+            try:
+                args[key] = json.loads(raw)
+            except ValueError:
+                args[key] = raw
+        kept.append(text[last:m.start()])
+        last = m.end()
+        calls.append({"id": "call_" + _gen_id(), "type": "function",
+                      "function": {"name": name, "arguments": json.dumps(args, ensure_ascii=False)}})
+    kept.append(text[last:])
+    return "".join(kept).strip() if calls else text, calls
+
+
+def _qwen4_entry(entry) -> bool:
+    return "qwen4" in ((getattr(entry, "details", None) or {}).get("family") or "").lower()
+
+
+def _render_prompt(messages: list, entry: ModelEntry, tools: Optional[list] = None) -> str:
     """Render Ollama ``messages`` into one prompt string, dispatching by model
     family (Phase E). Llama-3, Gemma and ChatML/Qwen — the families actually in
     play (the 70B chain, Prithvi's conscious gemma3, and the Qwen3-30B deep
@@ -1665,7 +1871,7 @@ def _render_prompt(messages: list, entry: ModelEntry) -> str:
     if "gemma" in family:
         return _render_gemma(messages)
     if "qwen4" in family:
-        return _render_qwen4(messages, think=entry.think)
+        return _render_qwen4(messages, think=entry.think, tools=tools)
     if "qwen" in family or "chatml" in family:
         return _render_chatml(messages)
     return _render_llama3(messages)
@@ -2218,7 +2424,15 @@ class NakshatraServeHandler(BaseHTTPRequestHandler):
         for k in ("temperature", "top_p"):
             if k in req:
                 options[k] = req[k]
-        prompt = _render_prompt(messages, entry)
+        tools = req.get("tools") if _qwen4_entry(entry) else None
+        if tools is not None and not isinstance(tools, list):
+            self._openai_error(HTTPStatus.BAD_REQUEST, "'tools' must be a list")
+            return 400
+        try:
+            prompt = _render_prompt(messages, entry, tools=tools or None)
+        except (ChatTemplateError, ValueError) as e:
+            self._openai_error(HTTPStatus.BAD_REQUEST, f"cannot render this conversation: {e}")
+            return 400
         # see _handle_chat's identical comment: ProxyChatBackend wants the
         # original messages, not our rendered prompt.
         options["messages"] = messages
@@ -2234,7 +2448,8 @@ class NakshatraServeHandler(BaseHTTPRequestHandler):
         try:
             if req.get("stream"):
                 return self._stream_openai_chat(entry, prompt, max_tokens,
-                                                options, backend, cid, created)
+                                                options, backend, cid, created,
+                                                tools=tools or None)
             try:
                 result = backend.generate(entry, prompt, max_tokens, options)
             except ChainBackendError as e:
@@ -2250,12 +2465,19 @@ class NakshatraServeHandler(BaseHTTPRequestHandler):
                 message["content"] = content
                 if reasoning:
                     message["reasoning_content"] = reasoning
+            finish = result.done_reason
+            if tools:
+                message["content"], calls = _parse_qwen4_tool_calls(message["content"], tools)
+                if calls:
+                    message["tool_calls"] = calls
+                    message["content"] = message["content"] or None
+                    finish = "tool_calls"
             response = {
                 "id": cid, "object": "chat.completion", "created": created,
                 "model": entry.name,
                 "choices": [{"index": 0,
                              "message": message,
-                             "finish_reason": result.done_reason}],
+                             "finish_reason": finish}],
                 "usage": {"prompt_tokens": p, "completion_tokens": c,
                           "total_tokens": p + c},
             }
@@ -2409,13 +2631,15 @@ class NakshatraServeHandler(BaseHTTPRequestHandler):
             return False
 
     def _stream_openai_chat(self, entry, prompt, max_tokens, options, backend,
-                            cid, created) -> int:
+                            cid, created, tools=None) -> int:
         """OpenAI streaming: Server-Sent Events — ``data: {chunk}`` lines, a
         role-first delta, content deltas, a terminal ``finish_reason:stop``
         chunk, then ``data: [DONE]``. A generation failure after headers emits
         one explicit ``event: error`` envelope and no success terminator."""
         buffered = None
-        if getattr(backend, "requires_credit_buffer", lambda: False)():
+        # A request with tools is generated whole first: a tool call is only known once its closing
+        # tag arrives, and half a call must never reach the client as content.
+        if tools or getattr(backend, "requires_credit_buffer", lambda: False)():
             try:
                 buffered = backend.generate(entry, prompt, max_tokens, options)
             except ChainBackendError as e:
@@ -2441,8 +2665,21 @@ class NakshatraServeHandler(BaseHTTPRequestHandler):
 
         _sse(_chunk({"role": "assistant"}))   # OpenAI's first delta carries the role
         think_filter = _ThinkStreamFilter() if _think_split_enabled(entry) else None
+        stats = {}
+        calls = []
+        buffered_text = buffered.text if buffered is not None else None
+        if buffered is not None and tools:
+            if think_filter is not None:
+                reasoning, content = _split_think(buffered.text)
+                content, calls = _parse_qwen4_tool_calls(content, tools)
+                buffered_text = (f"<think>{reasoning}</think>" if reasoning else "") + content
+            else:
+                buffered_text, calls = _parse_qwen4_tool_calls(buffered.text, tools)
         try:
-            deltas = [buffered.text] if buffered is not None else \
+            if buffered is None:
+                options = dict(options)
+                options["_stream_stats"] = stats
+            deltas = [buffered_text] if buffered is not None else \
                 backend.generate_stream(entry, prompt, max_tokens, options)
             for delta in deltas:
                 if think_filter is None:
@@ -2464,7 +2701,15 @@ class NakshatraServeHandler(BaseHTTPRequestHandler):
             for kind, text in think_filter.close():
                 _sse(_chunk({"reasoning_content": text} if kind == "reasoning"
                             else {"content": text}))
-        terminal = _chunk({}, finish="stop")
+        if calls:
+            _sse(_chunk({"tool_calls": [dict(c, index=i) for i, c in enumerate(calls)]}))
+            finish = "tool_calls"
+        elif buffered is not None:
+            finish = buffered.done_reason
+        else:
+            finish = _finish_reason(stats.get("generated", 0), int(max_tokens), stats.get("eos", False)) \
+                if stats.get("generated") else "stop"
+        terminal = _chunk({}, finish=finish)
         if buffered is not None and buffered.audit_receipt is not None:
             terminal["nakshatra"] = {
                 "credits_charged": buffered.credits_charged,
