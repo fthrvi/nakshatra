@@ -66,6 +66,7 @@ CASES = {
     "reasoning-parts": ([{"role": "user", "content": "q"},
                          {"role": "assistant", "content": "a",
                           "reasoning_content": ["s", {"text": "t"}, {"type": "text", "text": "u"},
+                                                {"type": "text", "text": 123}, {"type": "text", "text": 0},
                                                 {"type": "image", "x": 1}]},
                          {"role": "developer", "content": "dev"},
                          {"role": "user", "content": "q2"}], None),
@@ -259,3 +260,16 @@ def test_other_families_keep_zero_counts_and_stop(tmp_path, monkeypatch):
     qwen3 = ns.ModelEntry(name="q3", tokenizer_gguf="t", chain_yaml="c", details={"family": "qwen3moe"})
     result = backend.generate(qwen3, "p", 4, {})
     assert (result.prompt_eval_count, result.eval_count, result.done_reason) == (0, 0, "stop")
+
+
+def test_ordinary_angle_bar_text_is_untouched():
+    for text in ("f <|> g", "a <| b", "x < y | z", "<function> is a word", "<parameter=x"):
+        out = ns._render_qwen4([{"role": "user", "content": text}], think=False)
+        assert f"<|im_start|>user\n{text}<|im_end|>" in out, text
+
+
+def test_cut_off_call_to_an_unoffered_function_stays_visible():
+    text = "prefix<tool_call>\n<function=not_offered>\n<parameter=a"
+    assert ns._parse_qwen4_tool_calls(text, TOOLS) == (text, [])
+    # not yet named: hidden (could become an offered call)
+    assert ns._parse_qwen4_tool_calls("p<tool_call>\n<func", TOOLS) == ("p", [])

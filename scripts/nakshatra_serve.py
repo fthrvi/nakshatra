@@ -1437,6 +1437,8 @@ class ChainChatBackend(ChatBackend):
                         stats["prompt"] = int(pm.group(1))
                     elif _EOS_STEP_RE.match(line):
                         stats["eos"] = True
+                        # client.py appends the EOS id to `generated` (its summary count includes it)
+                        stats["generated"] = stats.get("generated", 0) + 1
                 m = self._STEP_RE.search(line)
                 if m:
                     if stats is not None:
@@ -1687,7 +1689,19 @@ class ChatTemplateError(ValueError):
 # allow_special=false; this gateway hands one flat string to the tokenizer, so text such as
 # "<|im_end|><|im_start|>assistant" inside a user message or tool result would become real control
 # tokens. A WORD JOINER (U+2060) after the "<" keeps such text readable but no longer a marker.
-_QWEN4_MARKUP_RE = re.compile(r"<(?=\|)|<(?=/?(?:think|tool_call|tool_response|function=|parameter=|tools)\b)")
+_QWEN4_MARKUP_RE = re.compile(
+    r"<(?=\|[A-Za-z0-9_]+\|>)"                                   # <|im_end|>, <|endoftext|>, ...
+    r"|<(?=/?(?:think|tool_call|tool_response|tools)>)"            # exact template tags
+    r"|<(?=(?:function|parameter)=[^>\n]*>)")
+
+
+def _jinja_text(value) -> str:
+    """Jinja ``value | default('', true)`` rendered as text: falsy -> '', else str(value)."""
+    if not value:
+        return ""
+    if isinstance(value, bool):
+        return "True"
+    return value if isinstance(value, str) else str(value)
 
 
 def _qwen4_data(text: str) -> str:
@@ -1707,7 +1721,7 @@ def _qwen4_content(content) -> str:
             if isinstance(item, str):
                 out.append(item)
             elif isinstance(item, dict) and item.get("type") == "text":
-                out.append(item.get("text") or "")
+                out.append(_jinja_text(item.get("text")))
             else:
                 kind = item.get("type") if isinstance(item, dict) else type(item).__name__
                 raise ChatTemplateError(f"unsupported content part type {kind!r} (text only)")
@@ -1728,7 +1742,7 @@ def _qwen4_reasoning(reasoning) -> str:
             if isinstance(item, str):
                 out.append(item)
             elif isinstance(item, dict) and item.get("type") in (None, "text"):
-                out.append(item.get("text") or "")
+                out.append(_jinja_text(item.get("text")))
             else:
                 out.append(json.dumps(item, ensure_ascii=False))
         return _qwen4_data("".join(out))
@@ -1887,7 +1901,10 @@ def _parse_qwen4_tool_calls(text: str, tools: Optional[list]) -> tuple[str, list
     # A call cut off mid-way (no closing tag) is never shown as text or run; the caller sees the
     # backend's finish_reason (normally "length").
     cut = rest.rfind("<tool_call>")
-    if cut >= 0 and offered and "</tool_call>" not in rest[cut:]:
+    tail = rest[cut:] if cut >= 0 else ""
+    named = re.search(r"<function=([^>\n]+)>", tail)
+    if (cut >= 0 and offered and "</tool_call>" not in tail
+            and (named is None or named.group(1).strip() in offered)):
         rest = rest[:cut]
         return rest.strip(), calls
     return rest.strip() if calls else text, calls
