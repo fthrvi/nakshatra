@@ -284,3 +284,15 @@ def test_closing_tool_tags_in_arguments_are_neutralized():
     assert history.count("</parameter>") == 1 and history.count("</function>") == 1
     assert history.count("</tool_call>") == 1
     assert "<\u2060/parameter>" in history and "<\u2060/function>" in history
+
+
+def test_live_reply_without_the_special_wrapper_is_a_tool_call():
+    # what 0.16.1 actually returned on 2026-12-09: the decoder skips <tool_call> special tokens
+    live = "\n<function=read_file>\n<parameter=path>\nAlbuquerque\n</parameter>\n</function>\n"
+    content, calls = ns._parse_qwen4_tool_calls(live, TOOLS)
+    assert content == "" and calls[0]["function"]["name"] == "read_file"
+    assert json.loads(calls[0]["function"]["arguments"]) == {"path": "Albuquerque"}
+    # un-offered bare call stays text; a bare call cut off mid-way is hidden
+    other = "<function=rm>\n</function>"
+    assert ns._parse_qwen4_tool_calls(other, TOOLS) == (other, [])
+    assert ns._parse_qwen4_tool_calls("ok <function=read_file>\n<parameter=pa", TOOLS) == ("ok", [])

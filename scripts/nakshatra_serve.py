@@ -1862,7 +1862,10 @@ def _render_qwen4(messages: list, think: bool = True, tools: Optional[list] = No
     return "".join(parts)
 
 
-_QWEN4_CALL_RE = re.compile(r"<tool_call>\s*<function=([^>\n]+)>(.*?)</function>\s*</tool_call>", re.S)
+# <tool_call>/</tool_call> are SPECIAL tokens: the chain client decodes with them skipped, so a live reply
+# arrives as a bare <function=...>...</function> block (measured 2026-12-09). Accept either shape.
+_QWEN4_CALL_RE = re.compile(
+    r"(?:<tool_call>\s*)?<function=([^>\n]+)>(.*?)</function>(?:\s*</tool_call>)?", re.S)
 _QWEN4_PARAM_RE = re.compile(r"<parameter=([^>\n]+)>\n?(.*?)\n?</parameter>", re.S)
 
 
@@ -1902,9 +1905,13 @@ def _parse_qwen4_tool_calls(text: str, tools: Optional[list]) -> tuple[str, list
     # A call cut off mid-way (no closing tag) is never shown as text or run; the caller sees the
     # backend's finish_reason (normally "length").
     cut = rest.rfind("<tool_call>")
+    bare = rest.rfind("<function=")
+    if (bare > cut and "</function>" not in rest[bare:]
+            and not (cut >= 0 and rest[cut:bare].strip() == "<tool_call>")):
+        cut = bare  # wrapper-less call (special tokens skipped) cut off mid-way
     tail = rest[cut:] if cut >= 0 else ""
     named = re.search(r"<function=([^>\n]+)>", tail)
-    if (cut >= 0 and offered and "</tool_call>" not in tail
+    if (cut >= 0 and offered and "</tool_call>" not in tail and "</function>" not in tail
             and (named is None or named.group(1).strip() in offered)):
         rest = rest[:cut]
         return rest.strip(), calls
