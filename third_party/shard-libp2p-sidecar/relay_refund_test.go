@@ -222,3 +222,43 @@ func TestRelayAcceptsConfiguredConnectionsPerIP(t *testing.T) {
 		t.Fatalf("default per-IP limit %d is too low for a household/campus NAT", defaultRelayConnsPerIP)
 	}
 }
+
+// An admitted peer opening empty circuits to someone else must not spend that someone's budget: the
+// floor is the opener's, the destination pays only for bytes actually relayed (review finding 12-09:
+// before, any peer could drain another's 2 GiB/day at 1 MiB per empty circuit).
+func TestRelayFloorIsChargedToTheOpenerOnly(t *testing.T) {
+	g := testRelayGuard(t, defaultRelayServerConfig())
+	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	g.now = func() time.Time { return now }
+	src, dest := testPeerID(t), testPeerID(t)
+	addr := multiaddr.StringCast("/ip4/192.0.2.1/tcp/1")
+	day := now.Format("2006-01-02")
+
+	for i := 0; i < 50; i++ {
+		now = now.Add(2 * time.Second)
+		tok, ok := g.AdmitConnect(src, addr, dest)
+		if !ok {
+			t.Fatalf("circuit %d refused", i+1)
+		}
+		g.ConnectEstablished(tok)
+		if got := g.state.Days[day].Peers[dest.String()].Bytes; got != g.circuitCharge {
+			t.Fatalf("while open the destination still holds the cap: %d", got)
+		}
+		g.ConnectClosedWithBytes(tok, time.Second, 0)
+	}
+	if got := g.state.Days[day].Peers[dest.String()].Bytes; got != 0 {
+		t.Fatalf("destination charged %d for 50 empty circuits it never opened", got)
+	}
+	if got := g.state.Days[day].Peers[src.String()].Bytes; got != 50*relayCircuitFloorBytes {
+		t.Fatalf("opener should pay the floor per circuit: %d", got)
+	}
+
+	// Real traffic is still charged to both ends.
+	now = now.Add(2 * time.Second)
+	tok, _ := g.AdmitConnect(src, addr, dest)
+	g.ConnectEstablished(tok)
+	g.ConnectClosedWithBytes(tok, time.Second, 5<<20)
+	if got := g.state.Days[day].Peers[dest.String()].Bytes; got != 5<<20 {
+		t.Fatalf("destination should pay real relayed bytes: %d", got)
+	}
+}

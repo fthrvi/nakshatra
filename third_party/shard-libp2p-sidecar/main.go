@@ -887,21 +887,22 @@ func (g *relayGuard) ConnectClosedWithBytes(token uint64, d time.Duration, relay
 	g.mu.Lock()
 	attempt := g.attempts[token]
 	if attempt != nil && attempt.active {
-		cost := relayedBytes
-		if cost < relayCircuitFloorBytes {
-			cost = relayCircuitFloorBytes
+		relayedBytes = max(0, relayedBytes)
+		// The floor is charged to the global budget and to the peer that OPENED the circuit only. The
+		// destination pays for what was actually relayed: otherwise any admitted peer could drain
+		// another's daily budget 1 MiB per empty circuit without that peer doing anything.
+		srcCost := max(relayedBytes, relayCircuitFloorBytes)
+		refunds := map[peer.ID]int64{attempt.src: g.circuitCharge - srcCost}
+		if attempt.dest != attempt.src {
+			refunds[attempt.dest] = g.circuitCharge - min(relayedBytes, g.circuitCharge)
 		}
-		refund := g.circuitCharge - cost
-		if usage := g.state.Days[attempt.chargedDay]; refund > 0 && usage != nil {
-			usage.GlobalBytes = max(0, usage.GlobalBytes-refund)
-			for _, p := range []peer.ID{attempt.src, attempt.dest} {
+		if usage := g.state.Days[attempt.chargedDay]; usage != nil && g.circuitCharge > srcCost {
+			usage.GlobalBytes = max(0, usage.GlobalBytes-(g.circuitCharge-srcCost))
+			for p, refund := range refunds {
 				key := p.String()
-				if entry, ok := usage.Peers[key]; ok {
+				if entry, ok := usage.Peers[key]; ok && refund > 0 {
 					entry.Bytes = max(0, entry.Bytes-refund)
 					usage.Peers[key] = entry
-				}
-				if attempt.dest == attempt.src {
-					break
 				}
 			}
 			if err := g.persistStateLocked(); err != nil {
