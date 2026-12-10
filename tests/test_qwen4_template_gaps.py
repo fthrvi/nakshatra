@@ -286,16 +286,16 @@ def test_closing_tool_tags_in_arguments_are_neutralized():
     assert "<\u2060/parameter>" in history and "<\u2060/function>" in history
 
 
-def test_live_reply_without_the_special_wrapper_is_a_tool_call():
-    # what 0.16.1 actually returned on 2026-12-09: the decoder skips <tool_call> special tokens
-    live = "\n<function=read_file>\n<parameter=path>\nAlbuquerque\n</parameter>\n</function>\n"
-    content, calls = ns._parse_qwen4_tool_calls(live, TOOLS)
-    assert content == "" and calls[0]["function"]["name"] == "read_file"
-    assert json.loads(calls[0]["function"]["arguments"]) == {"path": "Albuquerque"}
-    # un-offered bare call stays text; a bare call cut off mid-way is hidden
-    other = "<function=rm>\n</function>"
-    assert ns._parse_qwen4_tool_calls(other, TOOLS) == (other, [])
-    assert ns._parse_qwen4_tool_calls("ok\n<function=read_file>\n<parameter=pa", TOOLS) == ("ok", [])
+def test_bare_function_blocks_are_never_calls():
+    # only the wrapped form is a call; the tokenizer daemon keeps <tool_call> as text so live replies carry it
+    for text in ("\n<function=read_file>\n<parameter=path>\nx\n</parameter>\n</function>\n",
+                 "    <function=ls>\n</function>"):
+        assert ns._parse_qwen4_tool_calls(text, TOOLS) == (text, []), text
+
+
+def test_tokenizer_daemon_keeps_tool_call_markers_as_text():
+    src = (Path(__file__).resolve().parents[1] / "engine" / "tools" / "engine_tokenizer_daemon.py").read_text()
+    assert '"<tool_call>", "</tool_call>"' in src
 
 
 def test_prose_mentioning_the_tag_is_never_a_call():
@@ -303,7 +303,7 @@ def test_prose_mentioning_the_tag_is_never_a_call():
                  "Explain <function=read_file> marker.",
                  "<function=read_file>\n<parameter=path>\nx\n</parameter>\n</function>\nand then I continued."):
         assert ns._parse_qwen4_tool_calls(text, TOOLS) == (text, []), text
-    # answer text then a tail call (the real Qwen shape) still parses
+    # answer text then a wrapped call (the real Qwen shape) parses
     content, calls = ns._parse_qwen4_tool_calls(
-        "Let me check.\n<function=ls>\n</function>\n", TOOLS)
+        "Let me check.\n<tool_call>\n<function=ls>\n</function>\n</tool_call>", TOOLS)
     assert content == "Let me check." and calls[0]["function"]["name"] == "ls"

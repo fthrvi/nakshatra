@@ -16,7 +16,9 @@ toks = [bytes(f.parts[i]).decode("utf-8") for i in f.data]
 # does for every other chain — otherwise the stop token itself leaked into the reply text.
 _tt = r.fields.get("tokenizer.ggml.token_type")
 CONTROL = {i for i, k in enumerate(_tt.data) if int(_tt.parts[k][0]) == 3} if _tt is not None else set()
-CONTROL -= {i for i, t in enumerate(toks) if t in ("<think>", "</think>")}   # the /v1 think-split needs these as text
+# the /v1 think-split needs <think> as text; the Qwen4 tool-call parser needs <tool_call> the same way (without it
+# a live call arrived as a bare <function=…> block that cannot be told apart from prose — 2026-12-09)
+CONTROL -= {i for i, t in enumerate(toks) if t in ("<think>", "</think>", "<tool_call>", "</tool_call>")}
 bs = list(range(33, 127)) + list(range(161, 173)) + list(range(174, 256)); cs = bs[:]; n = 0
 for b in range(256):
     if b not in bs: bs.append(b); cs.append(256 + n); n += 1
