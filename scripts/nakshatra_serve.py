@@ -1865,7 +1865,20 @@ def _render_qwen4(messages: list, think: bool = True, tools: Optional[list] = No
 # <tool_call>/</tool_call> are SPECIAL tokens: the chain client decodes with them skipped, so a live reply
 # arrives as a bare <function=...>...</function> block (measured 2026-12-09). Accept either shape.
 _QWEN4_CALL_RE = re.compile(
-    r"(?:<tool_call>\s*)?<function=([^>\n]+)>(.*?)</function>(?:\s*</tool_call>)?", re.S)
+    r"(<tool_call>\s*)?<function=([^>\n]+)>(.*?)</function>(\s*</tool_call>)?", re.S)
+# A BARE call is trusted only in the template's exact layout, as the reply's tail: own line, body on a
+# new line, and nothing but whitespace or more calls after it. Prose that mentions the tag stays text.
+_QWEN4_BARE_TAIL_RE = re.compile(
+    r"(?:\s*(?:<tool_call>\s*)?<function=[^>\n]+>\n.*?</function>(?:\s*</tool_call>)?)*\s*\Z", re.S)
+
+
+def _qwen4_bare_ok(text: str, m) -> bool:
+    if m.group(1) and m.group(4):
+        return True  # wrapped: the model's own special tokens survived
+    line_start = text.rfind("\n", 0, m.start()) + 1
+    return (not text[line_start:m.start()].strip()
+            and m.group(3).startswith("\n")
+            and _QWEN4_BARE_TAIL_RE.match(text, m.end()) is not None)
 _QWEN4_PARAM_RE = re.compile(r"<parameter=([^>\n]+)>\n?(.*?)\n?</parameter>", re.S)
 
 
@@ -1883,11 +1896,11 @@ def _parse_qwen4_tool_calls(text: str, tools: Optional[list]) -> tuple[str, list
             offered[fn["name"]] = ((fn.get("parameters") or {}).get("properties") or {})
     calls, kept, last = [], [], 0
     for m in _QWEN4_CALL_RE.finditer(text):
-        name = m.group(1).strip()
-        if name not in offered:
+        name = m.group(2).strip()
+        if name not in offered or not _qwen4_bare_ok(text, m):
             continue
         args = {}
-        for pm in _QWEN4_PARAM_RE.finditer(m.group(2)):
+        for pm in _QWEN4_PARAM_RE.finditer(m.group(3)):
             key, raw = pm.group(1).strip(), pm.group(2)
             if (offered[name].get(key) or {}).get("type") == "string":
                 args[key] = raw
@@ -1906,8 +1919,10 @@ def _parse_qwen4_tool_calls(text: str, tools: Optional[list]) -> tuple[str, list
     # backend's finish_reason (normally "length").
     cut = rest.rfind("<tool_call>")
     bare = rest.rfind("<function=")
+    bare_line = rest.rfind("\n", 0, bare) + 1 if bare >= 0 else -1
     if (bare > cut and "</function>" not in rest[bare:]
-            and not (cut >= 0 and rest[cut:bare].strip() == "<tool_call>")):
+            and not (cut >= 0 and rest[cut:bare].strip() == "<tool_call>")
+            and not rest[bare_line:bare].strip()):  # only a call starting its own line
         cut = bare  # wrapper-less call (special tokens skipped) cut off mid-way
     tail = rest[cut:] if cut >= 0 else ""
     named = re.search(r"<function=([^>\n]+)>", tail)

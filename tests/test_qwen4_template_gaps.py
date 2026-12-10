@@ -295,4 +295,15 @@ def test_live_reply_without_the_special_wrapper_is_a_tool_call():
     # un-offered bare call stays text; a bare call cut off mid-way is hidden
     other = "<function=rm>\n</function>"
     assert ns._parse_qwen4_tool_calls(other, TOOLS) == (other, [])
-    assert ns._parse_qwen4_tool_calls("ok <function=read_file>\n<parameter=pa", TOOLS) == ("ok", [])
+    assert ns._parse_qwen4_tool_calls("ok\n<function=read_file>\n<parameter=pa", TOOLS) == ("ok", [])
+
+
+def test_prose_mentioning_the_tag_is_never_a_call():
+    for text in ("Write `<function=read_file>example</function>` in docs.",
+                 "Explain <function=read_file> marker.",
+                 "<function=read_file>\n<parameter=path>\nx\n</parameter>\n</function>\nand then I continued."):
+        assert ns._parse_qwen4_tool_calls(text, TOOLS) == (text, []), text
+    # answer text then a tail call (the real Qwen shape) still parses
+    content, calls = ns._parse_qwen4_tool_calls(
+        "Let me check.\n<function=ls>\n</function>\n", TOOLS)
+    assert content == "Let me check." and calls[0]["function"]["name"] == "ls"
