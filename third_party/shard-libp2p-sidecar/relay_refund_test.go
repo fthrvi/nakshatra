@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -181,5 +182,43 @@ func TestRelayReservationRenewsSoonAfterRelayDisconnect(t *testing.T) {
 			t.Fatal("did not reconnect/re-reserve to the relay soon after losing it")
 		}
 		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// One household or campus NAT shares a public IP. go-libp2p's default (8 per IPv4) made the relay
+// refuse the 9th sidecar from our house before any identity check (2026-12-09). The relay host now
+// accepts connsPerIP from one address, and still refuses beyond it.
+func TestRelayAcceptsConfiguredConnectionsPerIP(t *testing.T) {
+	// 12 stays inside go-libp2p's separate per-IP connection RATE limit (burst 16), which is kept.
+	const limit = 12
+	rm, err := relayResourceManager(limit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rm.Close()
+	addr := multiaddr.StringCast("/ip4/198.51.100.7/udp/4001/quic-v1")
+	var scopes []network.ConnManagementScope
+	defer func() {
+		for _, s := range scopes {
+			s.Done()
+		}
+	}()
+	for i := 0; i < limit; i++ { // the old default refused the 9th
+		s, err := rm.OpenConnection(network.DirInbound, true, addr)
+		if err != nil {
+			t.Fatalf("connection %d from one IP refused: %v", i+1, err)
+		}
+		scopes = append(scopes, s)
+	}
+	s, err := rm.OpenConnection(network.DirInbound, true, addr)
+	if err == nil {
+		s.Done()
+		t.Fatalf("connection %d from one IP should be refused", limit+1)
+	}
+	if !strings.Contains(err.Error(), "per ip limit") {
+		t.Fatalf("refused for the wrong reason: %v", err)
+	}
+	if defaultRelayConnsPerIP < 32 {
+		t.Fatalf("default per-IP limit %d is too low for a household/campus NAT", defaultRelayConnsPerIP)
 	}
 }

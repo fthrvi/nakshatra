@@ -54,6 +54,7 @@ import (
 	"github.com/libp2p/go-libp2p/core/peer"
 	"github.com/libp2p/go-libp2p/core/peerstore"
 	"github.com/libp2p/go-libp2p/core/protocol"
+	rcmgr "github.com/libp2p/go-libp2p/p2p/host/resource-manager"
 	relayclient "github.com/libp2p/go-libp2p/p2p/protocol/circuitv2/client"
 	"github.com/multiformats/go-multiaddr"
 	manet "github.com/multiformats/go-multiaddr/net"
@@ -94,6 +95,7 @@ const (
 	defaultRelayCircuitsPerPeer = 2
 	defaultRelayDailyBytes      = int64(20 << 30)
 	defaultRelayPeerDailyBytes  = int64(2 << 30)
+	defaultRelayConnsPerIP      = 32
 	defaultRelayRateBurst       = 10.0
 	defaultRelayRatePerSecond   = 1.0
 	defaultRelayAllowStatEvery  = 250 * time.Millisecond
@@ -195,10 +197,16 @@ type relayServerConfig struct {
 	peerDailyBytes  int64
 	allowFile       string
 	statePath       string
+	// connsPerIP: connections the relay host accepts from one public IPv4 address (IPv6: per /56,
+	// 8x per /48). go-libp2p's default is 8, which one household (several machines, several
+	// sidecars each) or a campus NAT exceeds; the relay then refuses the connection before any
+	// identity check (observed 2026-12-09). Admission is still per identity (allow file, budgets).
+	connsPerIP int
 }
 
 func defaultRelayServerConfig() relayServerConfig {
 	return relayServerConfig{
+		connsPerIP:   defaultRelayConnsPerIP,
 		circuitBytes: defaultRelayCircuitBytes, circuitDuration: defaultRelayCircuitDuration,
 		maxCircuits: defaultRelayMaxCircuits, circuitsPerPeer: defaultRelayCircuitsPerPeer,
 		dailyBytes: defaultRelayDailyBytes, peerDailyBytes: defaultRelayPeerDailyBytes,
@@ -1159,6 +1167,12 @@ func newHost(priv crypto.PrivKey, listen string, n natOpts) (host.Host, error) {
 			return nil, err
 		}
 		relayResources, relayGuard = resources, guard
+		rm, err := relayResourceManager(cfg.connsPerIP)
+		if err != nil {
+			guard.Close()
+			return nil, err
+		}
+		opts = append(opts, libp2p.ResourceManager(rm))
 		opts = append(opts,
 			libp2p.ForceReachabilityPublic(), libp2p.EnableNATService(),
 		)
@@ -1279,6 +1293,23 @@ func renewRelayReservation(h host.Host, relay peer.AddrInfo, next time.Time) {
 	}
 }
 
+// relayResourceManager is go-libp2p's default resource manager with a per-IP connection limit
+// sized for a public relay (see relayServerConfig.connsPerIP).
+func relayResourceManager(connsPerIP int) (network.ResourceManager, error) {
+	if connsPerIP <= 0 {
+		connsPerIP = defaultRelayConnsPerIP
+	}
+	limits := rcmgr.DefaultLimits
+	libp2p.SetDefaultServiceLimits(&limits)
+	return rcmgr.NewResourceManager(rcmgr.NewFixedLimiter(limits.AutoScale()),
+		rcmgr.WithLimitPerSubnet(
+			[]rcmgr.ConnLimitPerSubnet{{PrefixLength: 32, ConnCount: connsPerIP}},
+			[]rcmgr.ConnLimitPerSubnet{
+				{PrefixLength: 56, ConnCount: connsPerIP},
+				{PrefixLength: 48, ConnCount: 8 * connsPerIP},
+			}))
+}
+
 func validateRelayFlags(relay bool, allowFile string) error {
 	if relay && allowFile == "" {
 		return fmt.Errorf("-relay requires -relay-allow-file")
@@ -1311,6 +1342,7 @@ func main() {
 	relayPeerDailyBytes := flag.Int64("relay-peer-daily-bytes", defaultRelayPeerDailyBytes, "per-peer UTC-day relay traffic budget, charged as admitted bidirectional circuit caps")
 	relayAllowFile := flag.String("relay-allow-file", "", "newline list of relay-admitted PeerIds or 64-hex Ed25519 node public keys; missing/unreadable denies all")
 	relayStatePath := flag.String("relay-state", "", "persistent relay budget state (default: <key>.relay-state.json)")
+	relayConnsPerIP := flag.Int("relay-conns-per-ip", defaultRelayConnsPerIP, "connections the relay accepts from one public IPv4 address (IPv6 /56); go-libp2p's default of 8 is too low for a household or campus NAT")
 	relaysCSV := flag.String("relays", "", "comma-separated relay /p2p multiaddrs to use when behind NAT")
 	useQuic := flag.Bool("quic", false, "also listen on QUIC (udp) — better hole-punching + lossy links")
 	announce := flag.String("announce", "", "advertise this public multiaddr ahead of auto-detected ones (e.g. /ip4/PUBIP/tcp/PORT)")
@@ -1405,6 +1437,7 @@ func main() {
 			maxCircuits: *relayMaxCircuits, circuitsPerPeer: *relayCircuitsPerPeer,
 			dailyBytes: *relayDailyBytes, peerDailyBytes: *relayPeerDailyBytes,
 			allowFile: *relayAllowFile, statePath: *relayStatePath,
+			connsPerIP: *relayConnsPerIP,
 		}
 		log.Printf("relay caps: bytes=%d/direction duration=%s total=%d per-peer=%d daily-bytes=%d peer-daily-bytes=%d state=%s",
 			relayConfig.circuitBytes, relayConfig.circuitDuration, relayConfig.maxCircuits,
