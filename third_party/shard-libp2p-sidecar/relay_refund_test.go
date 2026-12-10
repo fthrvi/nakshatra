@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"github.com/libp2p/go-libp2p/core/crypto"
+	"github.com/libp2p/go-libp2p/core/peer"
 	"os"
 	"path/filepath"
 	"strings"
@@ -260,5 +262,68 @@ func TestRelayFloorIsChargedToTheOpenerOnly(t *testing.T) {
 	g.ConnectClosedWithBytes(tok, time.Second, 5<<20)
 	if got := g.state.Days[day].Peers[dest.String()].Bytes; got != 5<<20 {
 		t.Fatalf("destination should pay real relayed bytes: %d", got)
+	}
+}
+
+// Review 12-09: with a configured circuit cap smaller than the floor, the destination must still be
+// refunded in full for an empty circuit it did not open.
+func TestRelayFloorOpenerOnlyWithSmallCircuitCap(t *testing.T) {
+	cfg := defaultRelayServerConfig()
+	cfg.circuitBytes = 400 << 10 // 2x = 800 KiB < 1 MiB floor
+	g := testRelayGuard(t, cfg)
+	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	g.now = func() time.Time { return now }
+	src, dest := testPeerID(t), testPeerID(t)
+	day := now.Format("2006-01-02")
+	tok, ok := g.AdmitConnect(src, multiaddr.StringCast("/ip4/192.0.2.1/tcp/1"), dest)
+	if !ok {
+		t.Fatal("circuit refused")
+	}
+	g.ConnectEstablished(tok)
+	g.ConnectClosedWithBytes(tok, time.Second, 0)
+	if got := g.state.Days[day].Peers[dest.String()].Bytes; got != 0 {
+		t.Fatalf("destination charged %d for an empty circuit it did not open", got)
+	}
+	if got := g.state.Days[day].Peers[src.String()].Bytes; got != g.circuitCharge {
+		t.Fatalf("opener should pay min(floor, cap) = %d, got %d", g.circuitCharge, got)
+	}
+}
+
+// Review 12-09: closing the forward manager releases the connection-manager protection it added.
+func TestForwardManagerCloseUnprotectsPeers(t *testing.T) {
+	testAllowLoopbackDirectDials = true
+	defer func() { testAllowLoopbackDirectDials = false }()
+	priv, _, err := crypto.GenerateEd25519Key(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := newHost(priv, "/ip4/127.0.0.1/tcp/0", natOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	priv2, _, err := crypto.GenerateEd25519Key(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := newHost(priv2, "/ip4/127.0.0.1/tcp/0", natOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	if err := h.Connect(context.Background(), peer.AddrInfo{ID: b.ID(), Addrs: b.Addrs()}); err != nil {
+		t.Fatal(err)
+	}
+	m := newForwardManager(h, nil, time.Second, nil, false)
+	p := b.ID()
+	if _, err := m.prepareCold(p); err != nil {
+		t.Fatal(err)
+	}
+	if !h.ConnManager().IsProtected(p, forwardProtectTag) {
+		t.Fatal("forwarded peer should be protected while the forward exists")
+	}
+	m.close()
+	if h.ConnManager().IsProtected(p, forwardProtectTag) {
+		t.Fatal("forwarded peer still protected after the manager closed")
 	}
 }

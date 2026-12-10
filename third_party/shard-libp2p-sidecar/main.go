@@ -891,20 +891,29 @@ func (g *relayGuard) ConnectClosedWithBytes(token uint64, d time.Duration, relay
 		// The floor is charged to the global budget and to the peer that OPENED the circuit only. The
 		// destination pays for what was actually relayed: otherwise any admitted peer could drain
 		// another's daily budget 1 MiB per empty circuit without that peer doing anything.
-		srcCost := max(relayedBytes, relayCircuitFloorBytes)
+		// Both costs are capped at what was charged, so the destination is refunded even when the
+		// floor is larger than a (small, configured) circuit cap.
+		srcCost := min(max(relayedBytes, relayCircuitFloorBytes), g.circuitCharge)
 		refunds := map[peer.ID]int64{attempt.src: g.circuitCharge - srcCost}
 		if attempt.dest != attempt.src {
 			refunds[attempt.dest] = g.circuitCharge - min(relayedBytes, g.circuitCharge)
 		}
-		if usage := g.state.Days[attempt.chargedDay]; usage != nil && g.circuitCharge > srcCost {
-			usage.GlobalBytes = max(0, usage.GlobalBytes-(g.circuitCharge-srcCost))
+		changed := false
+		if usage := g.state.Days[attempt.chargedDay]; usage != nil {
+			if refund := g.circuitCharge - srcCost; refund > 0 {
+				usage.GlobalBytes = max(0, usage.GlobalBytes-refund)
+				changed = true
+			}
 			for p, refund := range refunds {
 				key := p.String()
 				if entry, ok := usage.Peers[key]; ok && refund > 0 {
 					entry.Bytes = max(0, entry.Bytes-refund)
 					usage.Peers[key] = entry
+					changed = true
 				}
 			}
+		}
+		if changed {
 			if err := g.persistStateLocked(); err != nil {
 				g.stateBroken = true
 				log.Printf("relay state persist failed after circuit refund; denying new circuits: %v", err)
@@ -2663,6 +2672,9 @@ func (m *forwardManager) close() {
 		m.mu.Lock()
 		delete(m.entries, f.peer)
 		m.mu.Unlock()
+		if m.host != nil {
+			m.host.ConnManager().Unprotect(f.peer, forwardProtectTag)
+		}
 		f.cancel()
 		_ = f.listener.Close()
 		f.resumeAcceptAndUnlock()
