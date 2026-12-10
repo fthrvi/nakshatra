@@ -17,6 +17,12 @@ type Admission interface {
 	ConnectClosed(uint64, time.Duration)
 }
 
+// ByteReportingAdmission is optionally implemented by an Admission that wants the number of bytes a
+// circuit actually relayed (both directions) when it closes, instead of ConnectClosed.
+type ByteReportingAdmission interface {
+	ConnectClosedWithBytes(token uint64, d time.Duration, relayedBytes int64)
+}
+
 type Option func(*Relay) error
 
 // WithResources is a Relay option that sets specific relay resources for the relay.

@@ -246,7 +246,15 @@ type relayBudgetState struct {
 type relayAttempt struct {
 	src, dest peer.ID
 	active    bool
+	// day the full cap was charged to (set at ConnectEstablished); the close-time refund goes there.
+	chargedDay string
 }
+
+// relayCircuitFloorBytes is the least an established circuit costs after its close-time refund, so
+// open/close churn within the rate limit still spends budget. A rendezvous (DCUtR hole punch) relays a
+// few KB; before 2026-12-09 it was charged the full 2×64 MiB cap and ~16 of them exhausted a peer's
+// 2 GiB/day.
+const relayCircuitFloorBytes = int64(1 << 20)
 
 type relayTokenBucket struct {
 	tokens   float64
@@ -851,6 +859,7 @@ func (g *relayGuard) ConnectEstablished(token uint64) {
 	}
 	day, _ := g.effectiveDayLocked()
 	attempt.active = true
+	attempt.chargedDay = day
 	g.active++
 	usage := g.state.Days[day]
 	g.chargeAttemptLocked(usage, attempt)
@@ -858,6 +867,41 @@ func (g *relayGuard) ConnectEstablished(token uint64) {
 		g.stateBroken = true
 		log.Printf("relay state persist failed after established circuit; denying new circuits: %v", err)
 	}
+}
+
+// ConnectClosedWithBytes settles an established circuit at what it actually relayed (both directions,
+// at least relayCircuitFloorBytes): the full cap charged at establishment is the conservative hold
+// while the circuit is open — concurrent circuits can never exceed the budget — and the unused part is
+// refunded to the day it was charged to. A relay that dies mid-circuit keeps the full charge.
+func (g *relayGuard) ConnectClosedWithBytes(token uint64, d time.Duration, relayedBytes int64) {
+	g.mu.Lock()
+	attempt := g.attempts[token]
+	if attempt != nil && attempt.active {
+		cost := relayedBytes
+		if cost < relayCircuitFloorBytes {
+			cost = relayCircuitFloorBytes
+		}
+		refund := g.circuitCharge - cost
+		if usage := g.state.Days[attempt.chargedDay]; refund > 0 && usage != nil {
+			usage.GlobalBytes = max(0, usage.GlobalBytes-refund)
+			for _, p := range []peer.ID{attempt.src, attempt.dest} {
+				key := p.String()
+				if entry, ok := usage.Peers[key]; ok {
+					entry.Bytes = max(0, entry.Bytes-refund)
+					usage.Peers[key] = entry
+				}
+				if attempt.dest == attempt.src {
+					break
+				}
+			}
+			if err := g.persistStateLocked(); err != nil {
+				g.stateBroken = true
+				log.Printf("relay state persist failed after circuit refund; denying new circuits: %v", err)
+			}
+		}
+	}
+	g.mu.Unlock()
+	g.ConnectClosed(token, d)
 }
 
 func (g *relayGuard) ConnectClosed(token uint64, _ time.Duration) {

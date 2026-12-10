@@ -1687,6 +1687,14 @@ func TestWaitDirectUsesAddressesLearnedThroughRelay(t *testing.T) {
 
 func relayTestHosts(t *testing.T, circuitBytes int64, connectCircuit bool) (host.Host, host.Host, peer.AddrInfo) {
 	t.Helper()
+	cfg := defaultRelayServerConfig()
+	cfg.circuitBytes = circuitBytes
+	cfg.peerDailyBytes = 32 * circuitBytes
+	return relayTestHostsWithConfig(t, cfg, connectCircuit)
+}
+
+func relayTestHostsWithConfig(t *testing.T, cfg relayServerConfig, connectCircuit bool) (host.Host, host.Host, peer.AddrInfo) {
+	t.Helper()
 	newKey := func() crypto.PrivKey {
 		priv, _, err := crypto.GenerateEd25519Key(rand.Reader)
 		if err != nil {
@@ -1694,9 +1702,6 @@ func relayTestHosts(t *testing.T, circuitBytes int64, connectCircuit bool) (host
 		}
 		return priv
 	}
-	cfg := defaultRelayServerConfig()
-	cfg.circuitBytes = circuitBytes
-	cfg.peerDailyBytes = 32 * circuitBytes
 	relay, err := newHost(newKey(), "/ip4/127.0.0.1/tcp/0", natOpts{relayService: true, relayConfig: &cfg})
 	if err != nil {
 		t.Fatal(err)

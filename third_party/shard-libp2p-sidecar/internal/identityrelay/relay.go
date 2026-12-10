@@ -362,6 +362,9 @@ func (r *Relay) handleConnect(s network.Stream, msg *pbv2.HopMessage) pbv2.Statu
 	}
 	connStTime := time.Now()
 	established := false
+	// Bytes actually relayed in both directions, reported at close so the admission layer can
+	// charge real usage instead of the circuit's full cap (nakshatra 2026-12-09).
+	var relayed atomic.Int64
 	defer func() {
 		if r.admission != nil && !established {
 			r.admission.ConnectFailed(attempt)
@@ -378,7 +381,11 @@ func (r *Relay) handleConnect(s network.Stream, msg *pbv2.HopMessage) pbv2.Statu
 			r.metricsTracer.ConnectionClosed(time.Since(connStTime))
 		}
 		if r.admission != nil && established {
-			r.admission.ConnectClosed(attempt, time.Since(connStTime))
+			if br, ok := r.admission.(ByteReportingAdmission); ok {
+				br.ConnectClosedWithBytes(attempt, time.Since(connStTime), relayed.Load())
+			} else {
+				r.admission.ConnectClosed(attempt, time.Since(connStTime))
+			}
 		}
 	}
 
@@ -504,11 +511,11 @@ func (r *Relay) handleConnect(s network.Stream, msg *pbv2.HopMessage) pbv2.Statu
 		deadline := time.Now().Add(r.rc.Limit.Duration)
 		s.SetDeadline(deadline)
 		bs.SetDeadline(deadline)
-		go r.relayLimited(s, bs, src, dest.ID, r.rc.Limit.Data, done)
-		go r.relayLimited(bs, s, dest.ID, src, r.rc.Limit.Data, done)
+		go r.relayLimited(s, bs, src, dest.ID, r.rc.Limit.Data, &relayed, done)
+		go r.relayLimited(bs, s, dest.ID, src, r.rc.Limit.Data, &relayed, done)
 	} else {
-		go r.relayUnlimited(s, bs, src, dest.ID, done)
-		go r.relayUnlimited(bs, s, dest.ID, src, done)
+		go r.relayUnlimited(s, bs, src, dest.ID, &relayed, done)
+		go r.relayUnlimited(bs, s, dest.ID, src, &relayed, done)
 	}
 
 	return pbv2.Status_OK
@@ -534,7 +541,7 @@ func (r *Relay) rmConn(p peer.ID) {
 	}
 }
 
-func (r *Relay) relayLimited(src, dest network.Stream, srcID, destID peer.ID, limit int64, done func()) {
+func (r *Relay) relayLimited(src, dest network.Stream, srcID, destID peer.ID, limit int64, relayed *atomic.Int64, done func()) {
 	defer done()
 
 	buf := pool.Get(r.rc.BufferSize)
@@ -557,10 +564,11 @@ func (r *Relay) relayLimited(src, dest network.Stream, srcID, destID peer.ID, li
 		}
 	}
 
+	relayed.Add(count)
 	log.Debug("relayed bytes", "count", count, "srcID", srcID, "destID", destID)
 }
 
-func (r *Relay) relayUnlimited(src, dest network.Stream, srcID, destID peer.ID, done func()) {
+func (r *Relay) relayUnlimited(src, dest network.Stream, srcID, destID peer.ID, relayed *atomic.Int64, done func()) {
 	defer done()
 
 	buf := pool.Get(r.rc.BufferSize)
@@ -577,6 +585,7 @@ func (r *Relay) relayUnlimited(src, dest network.Stream, srcID, destID peer.ID, 
 		dest.CloseWrite()
 	}
 
+	relayed.Add(count)
 	log.Debug("relayed bytes", "count", count, "srcID", srcID, "destID", destID)
 }
 
