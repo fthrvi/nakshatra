@@ -1,12 +1,14 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/libp2p/go-libp2p/core/network"
 	"github.com/multiformats/go-multiaddr"
 )
 
@@ -117,5 +119,67 @@ func TestLiveRelayCircuitSettlesAtRealBytes(t *testing.T) {
 			t.Fatalf("closed circuit was never settled: still %d", peerBytes)
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// Once a direct connection exists, the idle relayed (rendezvous) connection is closed so the relay
+// settles the circuit at its real size instead of holding the full cap for the circuit's 6 h life.
+func TestIdleRendezvousCircuitIsClosedOnceDirectAndSettles(t *testing.T) {
+	testAllowLoopbackDirectDials = true
+	defer func() { testAllowLoopbackDirectDials = false }()
+	cfg := defaultRelayServerConfig()
+	cfg.statePath = filepath.Join(t.TempDir(), "relay-state.json")
+	a, b, _ := relayTestHostsWithConfig(t, cfg, true)
+	if relayedConn(a, b.ID()) == nil {
+		t.Fatal("setup: no relayed connection")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	// The hole punch succeeded: a direct connection now exists alongside the relayed one.
+	a.Peerstore().AddAddrs(b.ID(), b.Addrs(), time.Hour)
+	if _, err := a.Network().DialPeer(network.WithForceDirectDial(ctx, "test"), b.ID()); err != nil {
+		t.Fatal(err)
+	}
+	if directConn(a, b.ID()) == nil {
+		t.Fatal("setup: no direct connection")
+	}
+	if err := waitDirect(ctx, a, b.ID(), nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	charge := cfg.circuitBytes * 2
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		raw, _ := os.ReadFile(cfg.statePath)
+		var st relayBudgetState
+		_ = json.Unmarshal(raw, &st)
+		var used int64 = -1
+		if u := st.Days[st.MaxDay]; u != nil {
+			used = u.Peers[a.ID().String()].Bytes
+		}
+		if relayedConn(a, b.ID()) == nil && used >= 0 && used < charge {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("rendezvous circuit still open/held: relayed=%v used=%d", relayedConn(a, b.ID()) != nil, used)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// Losing the relay connection (e.g. a relay restart, which forgets every reservation) re-reserves
+// within seconds, not at the next half-TTL tick.
+func TestRelayReservationRenewsSoonAfterRelayDisconnect(t *testing.T) {
+	_, b, relayInfo := relayTestHosts(t, 1<<20, false)
+	go renewRelayReservation(b, relayInfo, time.Now().Add(time.Hour))
+	time.Sleep(100 * time.Millisecond) // let the notifier register
+	for _, c := range b.Network().ConnsToPeer(relayInfo.ID) {
+		_ = c.Close()
+	}
+	deadline := time.Now().Add(relayReconnectDelay + 5*time.Second)
+	for len(b.Network().ConnsToPeer(relayInfo.ID)) == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("did not reconnect/re-reserve to the relay soon after losing it")
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 }

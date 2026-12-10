@@ -85,6 +85,8 @@ const (
 	// ~16 rendezvous circuits that carried a few KB each.
 	knownDirectFirst  = 1500 * time.Millisecond
 	forwardProtectTag = "nakshatra-forward"
+	// relayReconnectDelay: pause after losing the relay before re-reserving (lets a restarting relay come up).
+	relayReconnectDelay = 2 * time.Second
 
 	defaultRelayCircuitBytes    = int64(64 << 20)
 	defaultRelayCircuitDuration = 6 * time.Hour
@@ -1009,6 +1011,9 @@ func (p *outboundDialPolicy) InterceptAddrDial(id peer.ID, addr multiaddr.Multia
 	if err != nil {
 		return false
 	}
+	if testAllowLoopbackDirectDials && ip.IsLoopback() {
+		return true
+	}
 	if !safeOutboundIP(ip) {
 		return false
 	}
@@ -1227,10 +1232,32 @@ func halfLife(expiration time.Time) time.Time {
 // granted TTL and retries every 30s on failure (a relay that's briefly unreachable should not
 // permanently strand this node) — see NAKSHATRA_INTEGRATION.md for why this departs from
 // upstream's "vendored verbatim" claim.
+//
+// 2026-12-09: also re-reserve within seconds when the last connection to the relay drops (a relay
+// restart forgets every reservation; waiting for the half-TTL timer left peers unreachable for up to
+// ~30 min).
 func renewRelayReservation(h host.Host, relay peer.AddrInfo, next time.Time) {
+	wake := make(chan struct{}, 1)
+	h.Network().Notify(&network.NotifyBundle{
+		DisconnectedF: func(n network.Network, c network.Conn) {
+			if c.RemotePeer() == relay.ID && len(n.ConnsToPeer(relay.ID)) == 0 {
+				select {
+				case wake <- struct{}{}:
+				default:
+				}
+			}
+		},
+	})
 	for {
 		if wait := time.Until(next); wait > 0 {
-			time.Sleep(wait)
+			timer := time.NewTimer(wait)
+			select {
+			case <-timer.C:
+			case <-wake:
+				timer.Stop()
+				log.Printf("relay %s disconnected; re-reserving", relay.ID)
+				time.Sleep(relayReconnectDelay)
+			}
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		if err := h.Connect(ctx, relay); err != nil {
@@ -1866,8 +1893,41 @@ func tryKnownDirect(ctx context.Context, h host.Host, p peer.ID, policy *outboun
 	return directConn(h, p) != nil
 }
 
+// closeIdleRelayedConns closes relayed connections to p that carry no streams, once a direct one
+// exists. The relay settles a circuit only when it closes, and it holds the circuit's full byte cap
+// until then; a rendezvous circuit left open after DCUtR succeeded kept 128 MiB of the peer's daily
+// relay budget for up to the circuit's 6 h life (observed 2026-12-09).
+func closeIdleRelayedConns(h host.Host, p peer.ID) int {
+	if directConn(h, p) == nil {
+		return 0
+	}
+	closed := 0
+	for _, c := range h.Network().ConnsToPeer(p) {
+		if !isDirectConn(c) && len(c.GetStreams()) == 0 {
+			_ = c.Close()
+			closed++
+		}
+	}
+	return closed
+}
+
+// settleRelayedConns retries closeIdleRelayedConns briefly: the hole-punch stream may still be open
+// on the relayed connection at the moment the direct one appears.
+func settleRelayedConns(h host.Host, p peer.ID) {
+	for _, d := range []time.Duration{0, 2 * time.Second, 10 * time.Second} {
+		time.Sleep(d)
+		if relayedConn(h, p) == nil {
+			return
+		}
+		closeIdleRelayedConns(h, p)
+	}
+}
+
 func waitDirect(ctx context.Context, h host.Host, p peer.ID, relays []peer.AddrInfo, policy *outboundDialPolicy) error {
 	if directConn(h, p) != nil {
+		if relayedConn(h, p) != nil {
+			go settleRelayedConns(h, p)
+		}
 		return nil
 	}
 	removeUnsafeDirectDialAddrs(h, p)
@@ -1906,6 +1966,7 @@ func waitDirect(ctx context.Context, h host.Host, p peer.ID, relays []peer.AddrI
 	defer tick.Stop()
 	for {
 		if directConn(h, p) != nil {
+			go settleRelayedConns(h, p)
 			return nil
 		}
 		select {
