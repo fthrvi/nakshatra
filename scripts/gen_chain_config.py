@@ -18,7 +18,7 @@ Usage:
   gen_chain_config.py route-whole --model <id> --hidden-size 4096 --num-layers 32 \
       --node hub,127.0.0.1,5540 --slices-dir ~/.nakshatra/slices --out route.yaml
   gen_chain_config.py split --model <id> --hidden-size 4096 --num-layers 32 \
-      --node hub,127.0.0.1,5540 --node ijru,127.0.0.1,5571 --slices-dir ... --out split.yaml
+      --node hub,127.0.0.1,5540 --node worker-c,127.0.0.1,5571 --slices-dir ... --out split.yaml
 """
 from __future__ import annotations
 import argparse
@@ -84,7 +84,7 @@ def _parse_node(s: str) -> Tuple[str, str, int]:
 def nodes_from_roster(path: str) -> List[Tuple[str, str, int]]:
     """Parse a roster TSV (pubkey·name·operator·tier·tenant·coord, TAB-sep, # = comment) →
     [(name, host, port)] in FILE ORDER — so you don't hand-type node addresses. Raises if a
-    coord's port is non-numeric (e.g. an unsubstituted __IJRU_TUNNEL_PORT__ placeholder — fill
+    coord's port is non-numeric (e.g. an unsubstituted __WORKER_C_TUNNEL_PORT__ placeholder — fill
     it from the meshd tunnel first)."""
     out: List[Tuple[str, str, int]] = []
     for line in Path(path).read_text(encoding="utf-8").splitlines():

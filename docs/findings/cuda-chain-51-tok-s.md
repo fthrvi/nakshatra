@@ -1,12 +1,12 @@
 # 51 tok/s on the split Q3 chain — CUDA offload + the spec-decode trap (2026-07-29 night)
 
 Two independent findings, measured back-to-back on the same chain, same prompt, same 96-token
-budget: `~/.nakshatra/qwen3-30b-q3-chain-v2.yaml` (Qwen3-30B-A3B Q3_K_M, hub ROCm 9070 XT
-L0-15 / ijru RTX 3060 L15-48).
+budget: `<private-state-dir>/nakshatra/qwen3-30b-q3-chain-v2.yaml` (Qwen3-30B-A3B Q3_K_M, hub ROCm 9070 XT
+L0-15 / worker A RTX 3060 L15-48).
 
 ## The table
 
-| run | ijru backend | decode path | tok/s | ijru ms/step | hub ms/step |
+| run | worker A backend | decode path | tok/s | worker A ms/step | hub ms/step |
 |---|---|---|---|---|---|
 | tonight's baseline | CPU | speculative (unary) | 4.58 | 123 | 10 |
 | after layer rebalance | CPU | speculative (unary) | 4.94 | 127 | 10 |
@@ -16,24 +16,24 @@ L0-15 / ijru RTX 3060 L15-48).
 
 ## Finding 1 — the 3060 works, and it is worth 2.2×
 
-The CUDA build lands: ijru's per-step falls **34 ms → 11 ms**, chain **22.81 → 51.16 tok/s**
+The CUDA build lands: worker A's per-step falls **34 ms → 11 ms**, chain **22.81 → 51.16 tok/s**
 on the same plain-streaming path. VRAM on the 3060 goes to **10 808 MiB** during service
 (idle baseline 429 MiB) — the offload is real, not a log artifact.
 
-Build recipe that works (see `ijru-cuda-rebuild.md` for the dead ends):
+Build recipe that works (see `worker-a-cuda-rebuild.md` for the dead ends):
 `cmake -S . -B build-cuda-static -DGGML_CUDA=ON -DBUILD_SHARED_LIBS=OFF -DCMAKE_BUILD_TYPE=Release
 -DCMAKE_CUDA_ARCHITECTURES=86 -DCMAKE_C_COMPILER=gcc-13 -DCMAKE_CXX_COMPILER=g++-13
 -DCMAKE_CUDA_HOST_COMPILER=/usr/bin/g++-13 -DLLAMA_CURL=OFF`
-(gcc-13 pin is mandatory — CUDA 12.4 rejects ijru's default gcc-15; SHARED builds silently
+(gcc-13 pin is mandatory — CUDA 12.4 rejects worker A's default gcc-15; SHARED builds silently
 drop the backend.) Point workers at
-`/home/prithviraj/llama.cpp/build-cuda-static/bin/llama-nakshatra-worker`.
+`<adjacent-project-path>/llama.cpp/build-cuda-static/bin/llama-nakshatra-worker`.
 
 ## Finding 2 — the bigger one: our whole bench history used a pathological path
 
 Every chain number this project has quoted (1.86 → 4.58 → 4.94 tok/s) came from the
 **speculative + unary** path with a **CPU-resident draft model** (llama-cpp-python in the
 client venv is a CPU build). On the same hardware the **plain streaming** path is **4.6×
-faster** (4.94 → 22.81 with ijru still on CPU). With CUDA the gap widens to 13.7×
+faster** (4.94 → 22.81 with worker A still on CPU). With CUDA the gap widens to 13.7×
 (3.74 spec vs 51.16 plain), because once the workers are fast the CPU draft is nearly all of
 the wall clock: in the CUDA+spec run the two workers together used 2.2 s of a 25.7 s run —
 the other ~23 s was the client drafting (`user` time 3m25s ≈ 7.5 cores busy).
@@ -45,11 +45,11 @@ the other ~23 s was the client drafting (`user` time 3m25s ≈ 7.5 cores busy).
 - Tonight's earlier conclusions stand but should be read in that light: the async-pipelining
   LAN-negative verdict and the +8 % rebalance were both measured on the spec path. The
   rebalance conclusion (hub underused) is *unchanged* — plain-streaming step times show the
-  same shape (hub 7 ms vs ijru 11 ms, now nearly balanced).
+  same shape (hub 7 ms vs worker A 11 ms, now nearly balanced).
 - **Re-run DONE (same night, both stages on GPU): the async-pipelining verdict got WORSE,
   decisively.** Same chain, same prompt, spec path both sides: sequential **4.99 tok/s** vs
   pipelined **0.10 tok/s** — a 50× penalty (946 s for 96 tokens). Worker time in that run:
-  hub 1.88 s + ijru 3.39 s out of **946 s** — i.e. >99 % of the wall clock was the client's
+  hub 1.88 s + worker A 3.39 s out of **946 s** — i.e. >99 % of the wall clock was the client's
   CPU draft doing speculative-continuation re-proposals, and the far stage's per-step even
   degraded (26 ms → 38 ms) from interleaving contention. Conclusion, now measured in both
   regimes: **async pipelining is not a LAN technique on this stack at all** — its cost scales
@@ -68,19 +68,19 @@ it is how a 30B fits at all when one card cannot hold it.
 ## Reproduce
 
 ```
-# ijru (CUDA worker)
-cd ~/nakshatra && python3 scripts/worker.py --port 5572 \
-  --sub-gguf ~/.nakshatra/slices/qwen3-30b-q3-L15-48.gguf --mode last \
+# worker A (CUDA worker)
+cd <adjacent-project-path>/nakshatra && python3 scripts/worker.py --port 5572 \
+  --sub-gguf <private-state-dir>/nakshatra/slices/qwen3-30b-q3-L15-48.gguf --mode last \
   --layer-start 15 --layer-end 48 \
-  --daemon-bin ~/llama.cpp/build-cuda-static/bin/llama-nakshatra-worker \
+  --daemon-bin <adjacent-project-path>/llama.cpp/build-cuda-static/bin/llama-nakshatra-worker \
   --n-ctx 4096 --n-gpu-layers 99
 # hub (ROCm worker, 9070 XT)
-cd ~/nakshatra && HIP_VISIBLE_DEVICES=1 .venv/bin/python scripts/worker.py --port 5562 \
-  --sub-gguf ~/.nakshatra/slices/qwen3-30b-q3-L0-15.gguf --mode first \
+cd <adjacent-project-path>/nakshatra && HIP_VISIBLE_DEVICES=1 .venv/bin/python scripts/worker.py --port 5562 \
+  --sub-gguf <private-state-dir>/nakshatra/slices/qwen3-30b-q3-L0-15.gguf --mode first \
   --layer-start 0 --layer-end 15 \
-  --daemon-bin ~/llama.cpp/build/bin/llama-nakshatra-worker --n-ctx 4096 --n-gpu-layers 99
+  --daemon-bin <adjacent-project-path>/llama.cpp/build/bin/llama-nakshatra-worker --n-ctx 4096 --n-gpu-layers 99
 # client
-.venv/bin/python scripts/client.py --config ~/.nakshatra/qwen3-30b-q3-chain-v2.yaml \
+.venv/bin/python scripts/client.py --config <private-state-dir>/nakshatra/qwen3-30b-q3-chain-v2.yaml \
   --model-path <full Q3 gguf or the ollama blob> --max-tokens 96 --tls-mode off --use-streaming \
   --prompt "Explain, step by step, why the sky appears blue at noon and red at sunset."
 ```
@@ -96,38 +96,38 @@ into the client venv:
 `CMAKE_ARGS="-DGGML_HIP=ON -DAMDGPU_TARGETS=gfx1201 -DCMAKE_C_COMPILER=/opt/rocm/bin/hipcc
 -DCMAKE_CXX_COMPILER=/opt/rocm/bin/hipcc" pip wheel llama-cpp-python==0.3.28`
 (built as a WHEEL first so the working CPU install was never at risk; wheel kept at
-`/tmp/claude-1000/hip-wheel/`). **It works**: loading the 0.6B draft printed
+`<private-state-dir>/tmp/hip-wheel/`). **It works**: loading the 0.6B draft printed
 `ggml_cuda_init: found 1 ROCm devices … Device 0: AMD Radeon RX 9070 XT, gfx1201` and
 `load_tensors: layer N assigned to device ROCm0` — so RDNA4 + llama-cpp-python + HIP is a
 solved problem on this box.
 
-**But the honest blocker is VRAM budget, not code.** With his conscious self (`prithvi:latest`,
-~8.8 GB) and his voice model (`qwen3:30b-a3b`, 22 GB) both pinned resident, plus the chain's
+**But the honest blocker is VRAM budget, not code.** With the Prithvi (agent harness) workload (`<agent-harness-model>`,
+~8.8 GB) and a separate voice workload (`qwen3:30b-a3b`, 22 GB) both pinned resident, plus the chain's
 hub stage (~4.5 GB), the 9070 XT had **~0.9 GB free** — the draft's `llama_context` creation
 failed and the client correctly fell back to plain decode
 (`[spec] draft load failed (ValueError('Failed to create llama_context')) — plain decode`,
 which still ran at **53.40 tok/s**, consistent with the 51.16 measured earlier).
 
 ⚠️ **Safety lesson, recorded deliberately:** while pushing that budget, ollama demoted
-`prithvi:latest` to **44 %/56 % CPU/GPU** — i.e. the bench degraded HIS OWN SELF. It recovered
+`<agent-harness-model>` to **44 %/56 % CPU/GPU** — i.e. the bench degraded the live agent workload. It recovered
 to 100 % GPU as soon as the bench workers were killed, but this is exactly the failure mode the
-conscious-VRAM-reserve work exists to prevent, and it argues for extending that reserve concept
+agent-harness VRAM-reserve work exists to prevent, and it argues for extending that reserve concept
 from the *placement planner* to *any* bench/experiment path.
 
 **The clean GPU-draft test therefore needs headroom, not more code.** Options, in order of
-preference: (a) run it when the GX10 joins and the voice model lives there; (b) run the draft on
+preference: (a) run it when the worker B joins and the voice model lives there; (b) run the draft on
 a node with real free VRAM rather than the same card as the chain stage; (c) a deliberate,
-Biswa-approved maintenance window where the pinned voice model is released first. Until one of
+an operator-approved maintenance window where the pinned voice model is released first. Until one of
 those exists, the standing recommendation is unchanged: **plain streaming for chain serving
 (51 tok/s), speculation OFF.**
 
 
 ## The GPU-draft test, actually run (2026-07-29 ~22:20) — and the real lesson
 
-Biswa asked whether to push his conscious self to CPU to free VRAM. **We did not.** The 22 GB
+The operator asked whether to push the Prithvi (agent harness) workload to CPU to free VRAM. **We did not.** The 22 GB
 tenant was the *voice test model* (`qwen3:30b-a3b`, pinned that morning for the voice
 experiment) — stateless and re-summonable — so it was released instead and re-pinned
-afterwards. His self was never demoted. (Recommended pattern for any future bench that needs
+afterwards. The live agent workload was never demoted. (Recommended pattern for any future bench that needs
 headroom: release the replaceable tenant, never the self.)
 
 With ~30 GB free, all four configurations on the identical chain/prompt/budget:

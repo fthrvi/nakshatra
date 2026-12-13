@@ -16,11 +16,11 @@ workers:
     address: 127.0.0.1
     port: 5530
     layer_range: [0, 8]
-    sub_gguf_path: /home/prithvi/.nakshatra/models/node-A.gguf
+    sub_gguf_path: ~/.nakshatra/models/node-A.gguf
     mode: first
   - id: unconscious-b
     address: 127.0.0.1
     port: 5531
     layer_range: [8, 16]
-    sub_gguf_path: /home/prithvi/.nakshatra/models/node-B.gguf
+    sub_gguf_path: ~/.nakshatra/models/node-B.gguf
     mode: last

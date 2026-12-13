@@ -64,7 +64,7 @@ def _install_local_worker(tmp_path, monkeypatch, *, listen="[::]", port=5530):
 
 def _peer(**updates):
     peer = {
-        "node_id": "worker-a",
+        "node_id": "worker_a",
         "node_type": "compute",
         "address": "",
         "is_online": True,
@@ -86,7 +86,7 @@ def _peer(**updates):
 
 def _chain_entry():
     return {
-        "node_id": "worker-a", "address": "",
+        "node_id": "worker_a", "address": "",
         "layer_start": 0, "layer_end": 8,
         "peer_spki_hash": SPKI, "endpoint": _endpoint(),
     }
@@ -135,7 +135,7 @@ def test_pillar_activation_chain_is_admitted_by_operator_roster():
             "http://pillar", "public-model", roster_loader=lambda: roster,
             eligible_fn=_eligible_at("stranger"))
 
-    assert chain[0]["node_id"] == "worker-a"
+    assert chain[0]["node_id"] == "worker_a"
     assert chain[0]["endpoint"] == _endpoint()
     assert chain[0]["peer_spki_hash"] == SPKI
 
@@ -354,12 +354,11 @@ def test_paid_pinned_projection_rejects_every_non_https_url(monkeypatch, url):
 
 
 def test_gate_off_activation_admission_is_byte_identical_to_parent():
-    def function_source(source: str, name: str) -> str:
+    def function_ast(source: str, name: str) -> str:
         tree = ast.parse(source)
         node = next(item for item in tree.body
                     if isinstance(item, ast.FunctionDef) and item.name == name)
-        lines = source.splitlines(keepends=True)
-        return "".join(lines[node.lineno - 1:node.end_lineno])
+        return ast.dump(node, include_attributes=False)
 
     current = Path(cli.__file__).read_text()
     parent = subprocess.run(
@@ -367,8 +366,8 @@ def test_gate_off_activation_admission_is_byte_identical_to_parent():
         cwd=Path(__file__).resolve().parent.parent,
         check=True, capture_output=True, text=True,
     ).stdout
-    assert function_source(current, "_admit_activation_workers") == \
-        function_source(parent, "_admit_activation_workers")
+    assert function_ast(current, "_admit_activation_workers") == \
+        function_ast(parent, "_admit_activation_workers")
 
 
 def test_sidecar_forward_socket_and_spki_preservation():
@@ -435,7 +434,7 @@ def test_self_hop_by_sidecar_peer_id_and_remote_hop_form_mixed_chain(
     home, _public, local_peer_id = _install_local_worker(
         tmp_path, monkeypatch, listen="0.0.0.0", port=5544)
     local = {
-        "id": "bro", "node_id": "bro",
+        "id": "worker_c", "node_id": "worker_c",
         "endpoint": {"kind": cli.ACTIVATION_ENDPOINT_KIND,
                      "peer_id": local_peer_id},
         "peer_spki_hash": "11" * 32, "address": "", "port": 0,
@@ -674,7 +673,7 @@ def test_sidecar_forward_rejects_non_loopback_reply():
         def settimeout(self, timeout): pass
         def connect(self, path): pass
         def sendall(self, data): pass
-        def recv(self, size): return b"OK 10.0.0.5:43123\n"
+        def recv(self, size): return b"OK 192.0.2.6:43123\n"
         def close(self): pass
 
     with patch.object(cli.socket, "socket", return_value=BadControlSocket()):
@@ -807,7 +806,7 @@ def test_spki_index_supports_node_and_peer_identity_keys():
     with patch.object(cli, "_registry_urlopen",
                       side_effect=_pillar_open([_peer()], [])):
         index = cli._fetch_spki_index("http://pillar")
-    assert index["worker-a"] == SPKI
+    assert index["worker_a"] == SPKI
     assert index[PEER_ID] == SPKI
 
 

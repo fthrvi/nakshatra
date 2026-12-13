@@ -65,7 +65,7 @@ platform the worker is **blind to some of what that owner is doing**:
 | macOS | a Final Cut export or a Metal app spinning up on unified memory |
 | headless server | nothing — no owner contention. **No sentinel needed.** |
 
-The rule that exists today for blackwell — *poll every 10 min, take the card after six idle
+The rule that exists today for worker-a — *poll every 10 min, take the card after six idle
 samples* — is a **one-time decision followed by an open-ended hold.** It asks "is it free?"
 once an hour and then holds 8 GB for as long as it likes on a stale answer. It was written for
 a fire-once training job; it is wrong for a node that *holds memory to serve*.
@@ -136,7 +136,7 @@ So a second rule, independent of the sentinel: **never sit tight against the car
 12 GB card that someone else games on, a worker that plans to hold 8 GB is the problem. The
 capability report should treat *owner headroom* as a first-class reservation — on shared
 hardware, offer the network what is left after the owner's typical peak, not after our own
-comfort. Codex's estimate: 4 GB headroom is often insufficient. On blackwell, that may mean
+comfort. Codex's estimate: 4 GB headroom is often insufficient. On worker-a, that may mean
 this node serves a **smaller slice** than its VRAM suggests, or serves only when the owner is
 demonstrably away (sentinel reports the screen locked for N minutes). That is a placement
 input, not a courtesy afterthought.
@@ -159,7 +159,7 @@ exercises the existing ones more often.
 
 ⚠️ The `scripts/join/` sequence referenced below is a phase-contract decision engine, not a
 live onboarding path — see nakshatra memory `reference_join_package_scoping_and_verdict.md`.
-The live sequence today is `~/trisul/infra/onboarding/worker.sh`, which is where this
+The live sequence today is `<adjacent-project-path>`, which is where this
 integration would actually need to land until the join package's I/O gap closes.
 
 The join sequence should refuse to declare a shared machine `joined` without a sentinel:
@@ -175,11 +175,11 @@ The join sequence should refuse to declare a shared machine `joined` without a s
 
 1. ~~**The lease policy** — pure, reusing `heartbeat.py`'s shape.~~ **Built.**
 2. ~~**The release action** — cancel → free KV → unload → announce leaving.~~ **Built.**
-3. **The Windows sentinel** for blackwell — the owner switch first (a tray toggle), fullscreen
+3. **The Windows sentinel** for worker-a — the owner switch first (a tray toggle), fullscreen
    detection second. It must be installable without touching the owner's files or accounts:
    a scheduled task in the operator's own user, reading only window state.
 4. **Headroom as a placement input** — `capability` learns `owner_reserve_bytes`.
-5. Then, and only then, blackwell serves a slice.
+5. Then, and only then, worker-a serves a slice.
 
 ## The invariant, stated once
 
@@ -187,5 +187,5 @@ The join sequence should refuse to declare a shared machine `joined` without a s
 The lease enforces the second half. The first half is enforced by what the worker *is*: a
 process that loads a model slice from a signed package into GPU memory and speaks gRPC. It
 opens no user files, reads no home directory, and its only outbound connections are to peers
-it has pinned. On blackwell the sentinel must respect the same line — it reads *window state*,
+it has pinned. On worker-a the sentinel must respect the same line — it reads *window state*,
 never *window contents*.

@@ -2,13 +2,13 @@
 
 `remote-proposals.md` closed with one open item: *"A live WAN test … Still NOT run
 over a real WAN link — that's the one item left."* Built, merged, 21 tests, never
-run against a real remote verifier. ijru moving sites supplied the link.
+run against a real remote verifier. worker-b moving sites supplied the link.
 
 ## Setup
 
 - **local (hub):** Qwen3-0.6B draft on the 9070 XT, via the repo's incremental
   `speculative.DraftModel`.
-- **remote (ijru, ~181 ms away):** whole **Qwen3-14B Q4_K_M** on the RTX 3060,
+- **remote (worker-b, ~181 ms away):** whole **Qwen3-14B Q4_K_M** on the RTX 3060,
   8 926 MiB resident. The model is never split; the wire carries only proposal
   chunks and accept/correct responses — a handful of ints per round trip.
 - Same prompt and 96-token budget as every split-chain run.
@@ -73,7 +73,7 @@ the repo it is benchmarking will produce a confident, wrong negative.**
 ## RE-RUN ON THE DIRECT PATH — the technique inverts, and we found a crossover (2026-08-01)
 
 Same day, same chain, same prompt and budget. Only the link changed: the
-hub↔ijru tunnel moved off the VPS dogleg onto a direct peer
+hub↔worker-b tunnel moved off the VPS dogleg onto a direct peer
 (`direct-path-live-wan.md`), ~171 ms → ~75 ms average.
 
 | link | split chain | proposals k=1 | proposals k=4 | winner |

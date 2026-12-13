@@ -58,14 +58,14 @@ local tunnel endpoints and let the sidecar route by PeerId.
 So `client.py` and `worker.py` are untouched; the chain config points at tunnel endpoints.
 
 ## Dual-transport architecture (why we keep BOTH)
-- **Trusted / owned tier** (Prithvi's brain, our boxes) → **WireGuard mesh + signed admission**
+- **Trusted / owned tier** (the agent harness's brain, our boxes) → **WireGuard mesh + signed admission**
   (`infra/wireguard/`, `transport/junction.py`). Sovereign, operator-controlled.
 - **Permissionless tier** (strangers' GPUs joining to earn credits) → **this libp2p sidecar**.
   Public PeerId identity, DCUtR NAT, no mesh enrollment needed. The credit ledger + admission tiers
   (`worker_join.eligible_workers`) still gate *who earns* and *which models* a stranger may serve.
 
 A stranger joins via libp2p, is admitted at a low tier (`general`/`known`), serves only public
-models (the identity firewall keeps Prithvi's mind off stranger GPUs), and earns credits.
+models (the identity firewall keeps the agent harness's mind off stranger GPUs), and earns credits.
 
 ## Build (when ready)
 Needs Go (≥1.25 per `go.mod`): `cd third_party/shard-libp2p-sidecar && go build -o sidecar .`

@@ -102,8 +102,8 @@ def test_signature_policy_passed_through(tmp_path):
 def test_registry_resolve(tmp_path):
     import yaml
     reg = tmp_path / "packages.yaml"
-    reg.write_text(yaml.safe_dump({"packages": {"dsr1": "/home/x/.nakshatra/packages/dsr1"}}))
-    assert ps.resolve_package_location("dsr1", registry_path=str(reg)) == "/home/x/.nakshatra/packages/dsr1"
+    reg.write_text(yaml.safe_dump({"packages": {"dsr1": "~/.nakshatra/packages/dsr1"}}))
+    assert ps.resolve_package_location("dsr1", registry_path=str(reg)) == "~/.nakshatra/packages/dsr1"
     assert ps.resolve_package_location("nope", registry_path=str(reg)) is None
     assert ps.resolve_package_location("dsr1", registry_path=str(tmp_path / "absent.yaml")) is None
 

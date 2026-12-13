@@ -1,4 +1,4 @@
-"""Which backend a worker REGISTERS with Sthambha (worker.decide_registered_backend).
+"""Which backend a worker REGISTERS with the inference runtime (worker.decide_registered_backend).
 
 A newer llama.cpp daemon build is quiet on a successful load: no `offloaded N/M layers` line at all. The old check
 read that as "0 layers offloaded" and downgraded a 12 GB RTX 5070 to a CPU node in the registry (2026-09-21). Silence

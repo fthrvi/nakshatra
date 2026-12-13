@@ -1,5 +1,5 @@
 From 60a73eebe0d30effb46d27c15c8cc94753fe7e4d Mon Sep 17 00:00:00 2001
-From: Bishwanath Bastola <bishwa.bastola123@gmail.com>
+From: Bishwanath Bastola <<author-email>>
 Date: Tue, 8 Dec 2026 07:26:33 -0700
 Subject: [PATCH 3/3] nakshatra: qwen4exp partial-load/forward (+ daemon: wide
  hidden, M-RoPE embd positions, return_logits)

@@ -8,7 +8,7 @@ serializes through the hop. This harness MEASURES that — it runs client.py aga
 configs (same prompt, N reps), parses client.py's
     [chain] generated <N> tokens in <X>s  (<Y> tok/s)
 line, and reports each arm's median tok/s + the route-whole speedup. Built for the cross-box
-question (hub vs hub+ijru over ~170ms) but works for ANY two chain YAMLs — local or cross-box.
+question (hub vs hub+worker-c over ~170ms) but works for ANY two chain YAMLs — local or cross-box.
 
 It does NOT summon workers or generate chains — that's deliberate (placement/lifecycle own that).
 Point it at two ready chain YAMLs (build them with serve_planner / placement_feed, or hand-write

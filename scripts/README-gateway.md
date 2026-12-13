@@ -1,7 +1,7 @@
 # Nakshatra serving gateway (`nakshatra_serve.py`)
 
 An HTTP serving frontend that puts the distributed inference **fleet** behind a
-standard wire shape — **Ollama** *and* **OpenAI** — so any client (Prithvi, Open
+standard wire shape — **Ollama** *and* **OpenAI** — so any client (the agent harness, Open
 WebUI, Cursor, LangChain, the `openai` SDK) can chat with the chain by changing
 one URL. It owns HTTP framing, a model registry, prompt templating, and response
 shaping; the actual generation runs through `scripts/client.py` over the cluster.
@@ -44,7 +44,7 @@ models:
 | `/v1/models` | GET | OpenAI model list |
 | `/v1/chat/completions` | POST | OpenAI chat — non-stream (`chat.completion`) or `stream:true` (SSE) |
 
-All responses carry permissive CORS (single-tenant tailnet, no auth — matches Prithvi).
+All responses carry permissive CORS (single-tenant tailnet, no auth — matches the agent harness).
 
 ## Client examples
 
@@ -69,10 +69,10 @@ print(c.chat.completions.create(model="llama-3.3-70b",
       messages=[{"role": "user", "content": "capital of France?"}]).choices[0].message.content)
 ```
 
-## Cut Prithvi over to the fleet
+## Cut the agent harness over to the fleet
 
-Prithvi's gateway calls its backend via Ollama `/api/chat`. Point its
-`OLLAMA_HOST` at a running `nakshatra_serve` (`<host>:11434`) — **no Prithvi code
+the agent harness's gateway calls its backend via Ollama `/api/chat`. Point its
+`OLLAMA_HOST` at a running `nakshatra_serve` (`<host>:11434`) — **no the agent harness code
 change.** Validate the wire first with `--stub-backend`, then swap to the real
 chain config.
 
@@ -89,7 +89,7 @@ python3 scripts/smoke_gateway.py --models scripts/serve_models.yaml --model llam
 
 Phases A–E shipped + the OpenAI-compat surface + CORS; 40 tests pass. The only
 remaining item is **Phase F** — the live cluster smoke — which is hardware-gated
-on the worker nodes being up. Bring-up: `trisul/plans/2026-06-02-cluster-bringup-runbook.md`.
+on the worker nodes being up. Bring-up: `<adjacent-project-path>`.
 
 **Note:** `ChainChatBackend` spawns `client.py` per request (fine at 70B
 latencies; the chain step dwarfs the ~100 ms python spawn). An in-process refactor

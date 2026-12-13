@@ -1,6 +1,6 @@
 """RemoteSshController: an explicit `stop` command for remote workers whose ssh login shell is not bash.
 
-A Windows/WSL node (blackwell) lands in PowerShell over ssh, where the default reap - `pkill -f '<pattern>' 2>/dev/null;
+A Windows/WSL node (worker_a) lands in PowerShell over ssh, where the default reap - `pkill -f '<pattern>' 2>/dev/null;
 pkill -f llama-nakshatra-worker ...` - does not exist. `stop` lets the config name the command; the pkill default stays
 for every existing config.
 """
@@ -37,19 +37,19 @@ def test_the_default_reap_is_still_pkill_by_pattern():
 
 
 def test_an_explicit_stop_command_replaces_the_pkill_default():
-    ctl = _Recorder([_w(stop="wsl -e bash /home/prithvi/nks-q3a.sh stop", stop_match="")])
+    ctl = _Recorder([_w(stop="wsl -e bash ~/nks-q3a.sh stop", stop_match="")])
     ctl.stop()
-    assert ctl.calls == [("box", "wsl -e bash /home/prithvi/nks-q3a.sh stop")]
+    assert ctl.calls == [("box", "wsl -e bash ~/nks-q3a.sh stop")]
 
 
 def test_json_loader_reads_stop_and_keeps_stop_match_optional_when_stop_is_given(tmp_path):
     cfg = tmp_path / "remote.json"
     cfg.write_text(json.dumps({"remote_workers": [
-        {"name": "a", "ssh": "ijru", "launch": "l", "probe": "10.51.0.14:5572", "stop_match": "worker.py --port 5572"},
-        {"name": "b", "ssh": "blackwell", "launch": "l2", "probe": "10.42.0.7:5562", "stop": "wsl -e bash x.sh stop"}]}))
+        {"name": "a", "ssh": "worker_b", "launch": "l", "probe": "192.0.2.15:5572", "stop_match": "worker.py --port 5572"},
+        {"name": "b", "ssh": "worker_a", "launch": "l2", "probe": "192.0.2.8:5562", "stop": "wsl -e bash x.sh stop"}]}))
     a, b = sl._remote_workers_from_json(str(cfg))
     assert (a.stop, a.stop_match) == ("", "worker.py --port 5572")
-    assert (b.stop, b.stop_match, b.probe) == ("wsl -e bash x.sh stop", "", ("10.42.0.7", 5562))
+    assert (b.stop, b.stop_match, b.probe) == ("wsl -e bash x.sh stop", "", ("192.0.2.8", 5562))
 
 
 def test_a_worker_with_neither_stop_nor_stop_match_is_refused_at_load_time(tmp_path):
@@ -65,7 +65,7 @@ import threading
 
 
 def _accepting_socket():
-    """A listener that accepts TCP and speaks no gRPC - what blackwell's Windows portproxy does before its WSL backend exists."""
+    """A listener that accepts TCP and speaks no gRPC - what worker_a's Windows portproxy does before its WSL backend exists."""
     srv = socket.socket()
     srv.bind(("127.0.0.1", 0))
     srv.listen(8)

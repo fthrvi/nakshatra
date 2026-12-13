@@ -24,9 +24,9 @@ def listener():
 
 
 @pytest.mark.parametrize("hint,expect", [
-    ("192.168.1.5:51820", [("192.168.1.5", 51820)]),
+    ("203.0.113.6:51820", [("203.0.113.6", 51820)]),
     ("[2001:db8::1]:51820", [("2001:db8::1", 51820)]),
-    ("10.0.0.2:5531, 203.0.113.9:5531", [("10.0.0.2", 5531), ("203.0.113.9", 5531)]),
+    ("192.0.2.3:5531, 203.0.113.9:5531", [("192.0.2.3", 5531), ("203.0.113.9", 5531)]),
     ("", []), ("nonsense", []), ("host:notaport", []), (None, []), (42, []),
 ])
 def test_hint_parsing_never_raises(hint, expect):
@@ -52,9 +52,9 @@ def test_an_attacker_controlled_hint_cannot_aim_us(hint, why_contains):
 def test_a_private_hint_is_allowed_on_lan_and_refused_off_it():
     """Two boxes on one LAN genuinely reach each other at 192.168 — that is the ~129 ms
     dogleg this exists to remove. A peer across the internet advertising it is not."""
-    _, why_on = dial_direct("192.168.99.99:9", allow_lan=True, timeout=0.2)
+    _, why_on = dial_direct("203.0.113.100:9", allow_lan=True, timeout=0.2)
     assert "no candidate answered" in why_on          # tried it
-    sock, why_off = dial_direct("192.168.99.99:9", allow_lan=False)
+    sock, why_off = dial_direct("203.0.113.100:9", allow_lan=False)
     assert sock is None and "private" in why_off      # never tried it
 
 

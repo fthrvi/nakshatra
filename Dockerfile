@@ -27,5 +27,5 @@ ENV PETALS_CACHE=/cache
 COPY . petals/
 RUN pip install --no-cache-dir -e petals
 
-WORKDIR /home/petals/
+WORKDIR ~/
 CMD bash

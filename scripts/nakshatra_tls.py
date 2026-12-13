@@ -349,7 +349,7 @@ def probe_peer_spki(
 # Activations forwarded between chain workers are LARGE — a 2048-ctx prefill is
 # tens of MB. Without lifting gRPC's 4MB default on EVERY worker→worker channel,
 # the pinned/TLS path here drops any real prompt as RESOURCE_EXHAUSTED, which the
-# chain surfaces generically as "Ijru dropping mid-generation". The insecure path
+# chain surfaces generically as "Worker-c dropping mid-generation". The insecure path
 # + the worker SERVER channels already cap at 256MB; this channel was the one gap.
 # Keep in sync with worker.WORKER_GRPC_MAX_MESSAGE_BYTES. [hotfix 2026-06-25]
 _GRPC_MAX_MESSAGE_BYTES = 256 * 1024 * 1024

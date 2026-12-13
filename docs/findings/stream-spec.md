@@ -7,7 +7,7 @@ streaming path to carry K-token verify batches."
 
 ## The gap, and what was actually missing
 
-Tonight's baseline measured on the live hub(ROCm 9070 XT)/ijru(CUDA 3060) Q3 cross-vendor
+Tonight's baseline measured on the live hub(ROCm 9070 XT)/worker-b(CUDA 3060) Q3 cross-vendor
 chain: plain `--use-streaming` decode = 51-53 tok/s, `--speculative` (unary Forward, even
 with a GPU draft) = 12.20 tok/s, `--async-pipeline` = 6.60 tok/s. Root cause: spec and async
 both ride the unary `Forward` RPC — that's where `all_logits`/`keep_kv`/`start_pos` live —
@@ -102,10 +102,10 @@ this branch touched anything — `test_client_tls.py` ×2, `test_worker_phase_a.
 both about a stale grpc-message-cap constant, unrelated to this change):
 **901 passed, 1 skipped, 3 pre-existing failures (same on main)**.
 
-## Live proof — real 2-box GPU chain (hub ROCm 9070 XT L0-15 / ijru CUDA 3060 L15-48)
+## Live proof — real 2-box GPU chain (hub ROCm 9070 XT L0-15 / worker-b CUDA 3060 L15-48)
 
 Both workers launched to survive the shell (`systemd-run --user --unit=streamspec-hub` on
-hub with `HIP_VISIBLE_DEVICES=1`; `setsid nohup ... < /dev/null &` on ijru), same chain yaml
+hub with `HIP_VISIBLE_DEVICES=1`; `setsid nohup ... < /dev/null &` on worker-b), same chain yaml
 (`~/.nakshatra/qwen3-30b-q3-chain-v2.yaml`), same tokenizer/draft blobs, same prompt, same
 `--max-tokens 96 --tls-mode off`, client run with `HIP_VISIBLE_DEVICES=1` so the draft used
 the 9070 XT (ROCm `llama-cpp-python` 0.3.28, confirmed via `libggml-hip.so` in the venv).
@@ -114,7 +114,7 @@ never touched `prithvi:latest` (which wasn't even resident at the time). Re-pinn
 model afterward with the documented `keep_alive:-1` call.
 
 VRAM offload confirmed live (not a log artifact — measured while serving, per the earlier
-finding's hygiene note): hub GPU[1] 0.7GB → 6.0GB used after load; ijru `nvidia-smi`
+finding's hygiene note): hub GPU[1] 0.7GB → 6.0GB used after load; worker-b `nvidia-smi`
 429 MiB → 10,808 MiB.
 
 ### The three-way table (two samples each — see "on the numbers" below)
@@ -158,7 +158,7 @@ Two samples per config, taken minutes apart on the same shared hardware, show re
 (plain: 24.21 → 52.75 tok/s) — `rocm-smi` warned `AMD GPU device(s) is/are in a low-power
 state` throughout, and per-call latency for the *same* code path swung 3-4× between samples
 (hub steps2-N avg 26ms → 7ms). This matches the prior finding's own caveat ("9070 XT stayed
-soma-throttled, no sudo — absolute numbers conservative"). So: read the table as noisy in
+worker-d-throttled, no sudo — absolute numbers conservative"). So: read the table as noisy in
 absolute terms, but the **relative** structure is consistent across both samples and is the
 actual finding:
 
@@ -202,10 +202,10 @@ actual finding:
 - `systemctl --user stop streamspec-hub` — unit stopped (transient, GC'd immediately after);
   no `worker.py` / `llama-nakshatra-worker` process left on hub (`pgrep` clean); hub GPU[1]
   back to pre-test-order-of-magnitude usage (ollama's own tenants, not the bench).
-- ijru: `pkill` on both `worker.py --port 5572` and the CUDA daemon; `nvidia-smi` confirmed
+- worker-b: `pkill` on both `worker.py --port 5572` and the CUDA daemon; `nvidia-smi` confirmed
   back to **429 MiB / 12288 MiB**, the documented idle baseline; port 5572 no longer
   listening.
-- ijru's git state restored exactly as found: `git checkout main` (257ff02) +
+- worker-b's git state restored exactly as found: `git checkout main` (257ff02) +
   `git stash pop` restored the pre-existing uncommitted local patches (CUDA-rebuild-era
   worker.py/client.py/worker_daemon.cpp experiments) untouched — never committed over, never
   discarded. `eagle` conda env never invoked.
@@ -250,9 +250,9 @@ amount per proposal. Paying K draft steps to save K×20 ms is a losing trade; th
 whole premise is missing on this deployment.
 
 **Prediction (and the test that would falsify it):** speculation should pay on a **dense**
-target where the ratio is real — e.g. the planned 70 B split (Sthambha Stage 2). Same code,
+target where the ratio is real — e.g. the planned 70 B split (the inference runtime Stage 2). Same code,
 same flags, ratio inverted. Until then, chain serving stays on plain streaming.
 
 ### Operational notes from this run
-- ijru has **no forgejo push key**; syncing it means `scp`-ing `scripts/{worker.py,nakshatra_pb2.py,nakshatra_pb2_grpc.py}` from the hub (done — ijru now runs main's worker; its git tree therefore shows drift, and `nakshatra_pb2*.py` are new files there).
+- worker-b has **no forgejo push key**; syncing it means `scp`-ing `scripts/{worker.py,nakshatra_pb2.py,nakshatra_pb2_grpc.py}` from the hub (done — worker-b now runs main's worker; its git tree therefore shows drift, and `nakshatra_pb2*.py` are new files there).
 - The ROCm wheel was built `-DAMDGPU_TARGETS=gfx1201` only, so the draft **segfaults on the 7900 XT (gfx1100)** — it must run on GPU index 1. Rebuild with both targets if the draft ever needs the other card.

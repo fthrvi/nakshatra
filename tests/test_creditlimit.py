@@ -116,7 +116,7 @@ def test_the_tier_ordering_matches_the_control_plane():
     """⚠️ The one test that catches drift between two definitions of the same thing.
 
     `admission.py` owns the trust-tier ordering and `worker_join` gates the planner by it —
-    that is what keeps Prithvi's sensitive models off a stranger's GPU. This module re-derived
+    that is what keeps the agent harness's sensitive models off a stranger's GPU. This module re-derived
     the same four names independently. If the control plane ever reorders or renames a tier,
     THIS fails, rather than the two silently disagreeing about who may be paid.
     """

@@ -1,6 +1,6 @@
 # Next rocks — design + status (2026-06-21)
 
-Status of the four rocks Biswa asked for ("do all"):
+Status of the four rocks the operator asked for ("do all"):
 - **#4 TTL placement directory → live: ✅ DONE + tested** (`slice_directory.py`
   per-node files + `slice_node.py` serve+heartbeat + `from_env` `NAKSHATRA_SLICE_DIR_PATH`).
 - **#2 Big-model placement core: ✅ DONE + tested** (`placement.py`: route-whole,
@@ -246,7 +246,7 @@ test_eagle_cmd5 PASS (regress) · test_worker_eagle_sleep_rpc 5/5 · worker/spec
 191 · serve/placement/cdc 62. Daemon rebuilt clean on hub gfx1201.
 
 REMAINING = the MEASUREMENT milestone only: bring `head_serving_hidden.pt` (the
-retrained head, acceptance 0.000→0.639 climbing) + EAGLE config from ijru → run a
+retrained head, acceptance 0.000→0.639 climbing) + EAGLE config from worker-b → run a
 live chain with `--eagle-head` → measure tok/s vs plain. The wiring it rides on is
 done + correct; this is the e2e bring-up + number, the natural next step.
 
@@ -254,7 +254,7 @@ done + correct; this is the e2e bring-up + number, the natural next step.
 
 ## 2026-06-21 — LIVE MEASUREMENT: pipeline PROVEN correct, speedup NEGATIVE (data-bound)
 
-First end-to-end EAGLE→live run on real hardware (ijru 3060, whole prithvi-q8 over
+First end-to-end EAGLE→live run on real hardware (worker-b 3060, whole prithvi-q8 over
 the worker-daemon stdio protocol, head=head_serving_hidden.pt):
 
   plain : 19.01 tok/s
@@ -293,14 +293,14 @@ MILESTONE STATUS: "does EAGLE→live work end-to-end, correctly, on real hw?" = 
 
 Made cmd=5 incremental (daemon honors keep_kv on scratch seq 1 → append new tokens,
 O(1)/step; client accumulates hidden instead of re-forwarding the whole prefix).
-Side-by-side on ijru (prithvi-q8, NGL=26, K=4, 48 tok):
+Side-by-side on worker-b (prithvi-q8, NGL=26, K=4, 48 tok):
 
   plain                 : 18.91 tok/s
   EAGLE non-incremental :  4.09 tok/s  (0.22x)   full-prefix cmd=5 each step (O(S^2))
   EAGLE incremental     :  7.03 tok/s  (0.37x)   O(1)/step draft hidden
   acceptance 0.27 (both)   output_identical=True (all arms, incr==nonincr)
 
-DECOMPOSITION (what Biswa asked to isolate):
+DECOMPOSITION (what the operator asked to isolate):
  - The O(S^2) re-forward tax: 0.22x -> 0.37x = +72%. ARCHITECTURE, now fixed.
  - The remaining sub-1.0x is ENTIRELY acceptance (0.27). DATA, not architecture.
 

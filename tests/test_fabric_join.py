@@ -28,8 +28,8 @@ from fabric import join as fj  # noqa: E402
 
 
 PRIV = b"\x42" * 32                                  # any 32 bytes
-NODE_A = "worker-a"
-NODE_B = "worker-b"
+NODE_A = "worker_a"
+NODE_B = "worker_b"
 KEY_HEX_AB = "aa" * 16                              # valid hex, 16 bytes
 KEY_HEX_BA = "bb" * 16
 
@@ -163,7 +163,7 @@ def test_join_signs_and_posts_body():
     # cross-repo contract per ADR 0006. Asserting prefix + keyid
     # shape guards against accidental rename.
     assert captured["auth"].startswith("Sthambha-Ed25519")
-    assert 'keyid="worker-a"' in captured["auth"]
+    assert 'keyid="worker_a"' in captured["auth"]
 
 
 # ── 3. join() error paths ───────────────────────────────────────────
@@ -258,14 +258,14 @@ def test_parse_response_with_full_wireguard_block():
                     "chosen_transport": "raw_udp", "key_hex": KEY_HEX_AB},
         "backward": None,
         "wireguard": {
-            "interface_address": "10.42.1.2/32",
+            "interface_address": "192.0.2.3/32",
             "peers": [
                 {"peer_id": "b", "public_key": "pubkey-b",
-                 "allowed_ips": "10.42.3.4/32",
+                 "allowed_ips": "192.0.2.5/32",
                  "endpoint": "203.0.113.5:51820"},
             ],
             "nat_traversal": [
-                {"peer_id": "b", "my_endpoint": "10.0.0.1:5561",
+                {"peer_id": "b", "my_endpoint": "192.0.2.2:5561",
                  "peer_endpoint": "203.0.113.5:5561",
                  "punch_token": "deadbeef"},
             ],
@@ -273,7 +273,7 @@ def test_parse_response_with_full_wireguard_block():
         "peer_identity": {"node_id": "a", "public_key_hex": "0" * 64},
     })
     assert resp.wireguard is not None
-    assert resp.wireguard.interface_address == "10.42.1.2/32"
+    assert resp.wireguard.interface_address == "192.0.2.3/32"
     assert len(resp.wireguard.peers) == 1
     assert resp.wireguard.peers[0].endpoint == "203.0.113.5:51820"
     assert len(resp.wireguard.nat_traversal) == 1
@@ -371,9 +371,9 @@ def test_keyring_extracts_both_forward_and_backward():
         c.join()
     kr = c.keyring()
     assert (NODE_A, NODE_B) in kr
-    assert ("worker-a", "worker-z") in kr
+    assert ("worker_a", "worker-z") in kr
     assert kr[(NODE_A, NODE_B)] == b"\xAA" * 16
-    assert kr[("worker-a", "worker-z")] == b"\xBB" * 16
+    assert kr[("worker_a", "worker-z")] == b"\xBB" * 16
 
 
 def test_keyring_drops_malformed_hex_silently():
@@ -447,9 +447,9 @@ def test_sandbox_block_emits_audit_event():
 def test_wireguard_block_emits_audit_event():
     response = dict(HAPPY_RESPONSE)
     response["wireguard"] = {
-        "interface_address": "10.42.1.2/32",
+        "interface_address": "192.0.2.3/32",
         "peers": [{"peer_id": "b", "public_key": "x",
-                   "allowed_ips": "10.42.3.4/32",
+                   "allowed_ips": "192.0.2.5/32",
                    "endpoint": "203.0.113.5:51820"}],
     }
     c = _client()
@@ -465,7 +465,7 @@ def test_wireguard_block_emits_audit_event():
         if call.args[0] == "fabric_wireguard_block_received"
     ]
     assert len(wg_calls) == 1
-    assert wg_calls[0].kwargs["interface_address"] == "10.42.1.2/32"
+    assert wg_calls[0].kwargs["interface_address"] == "192.0.2.3/32"
 
 
 def test_join_succeeds_when_audit_module_missing():

@@ -1,4 +1,4 @@
-"""DE-RISK for the ijru cross-box (junction-rendezvous) path: does the nakshatra chain data-plane
+"""DE-RISK for the worker-c cross-box (junction-rendezvous) path: does the nakshatra chain data-plane
 (the gRPC Forward streaming) survive the meshd MuxTunnel that exposes a NAT'd peer's worker?
 
 meshd reaches a NAT'd peer by building an encrypted tunnel over the rendezvous relay; its CLIENT side
@@ -6,7 +6,7 @@ exposes a LOCAL PORT wired straight at the peer's gRPC worker (TunnelHandle.loca
 side forwards each stream to its own local worker. The chain just dials that local port. The open
 question: does client.py's gRPC chain traffic survive the MuxTunnel framing/multiplexing?
 
-This proves it WITHOUT ijru/the relay: connect two MuxTunnels with a local socketpair (the byte-pipe
+This proves it WITHOUT worker-c/the relay: connect two MuxTunnels with a local socketpair (the byte-pipe
 that in production is meshd's encrypted relay channel — transparent to the mux), put worker-B BEHIND
 the tunnel (reachable ONLY via the client local port), and serve a 2-worker chain. If a token flows,
 the data-plane holds over the exact tunnel meshd uses; the crypto/relay leg is a separate, live
@@ -101,7 +101,7 @@ def main():
             sys.exit("FAIL: chain did not serve through the tunnel")
         print("\n✅ DE-RISK PASSED: the nakshatra chain gRPC data-plane SURVIVES the meshd MuxTunnel — "
               "worker-B served its layers reached only via the tunnel's local port. The junction-"
-              "rendezvous path for a NAT'd peer (ijru) is data-plane-sound; crypto/relay leg is meshd's "
+              "rendezvous path for a NAT'd peer (worker-c) is data-plane-sound; crypto/relay leg is meshd's "
               "(live, transparent byte-pipe).")
     finally:
         for m in muxes:

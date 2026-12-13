@@ -31,7 +31,7 @@ def _control_proof(party, op, aid, ts=None):
     return {"ts": ts, "signature": party.person_priv.sign(statement).hex()}
 
 
-def _address(p, *, days=90, now=None, name="Biswa"):
+def _address(p, *, days=90, now=None, name="the operator"):
     code = joincode.encode_address(
         p.person_priv, p.node.node, [{"node": p.node.node, "addrs": ["127.0.0.1"]}],
         days=days, now=now, from_name=name, release=RELEASE)
@@ -445,7 +445,7 @@ def test_cli_address_on_show_off_rotates(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(nak, "person_sign_batch", sign_batch)
     monkeypatch.setattr(nak, "_release_for_invite", lambda *_a: (RELEASE, "install {CODE}"))
     monkeypatch.setenv("NAK_NET_DIR", str(tmp_path / "net"))
-    assert nak.main(["address", "on", "--days", "30", "--name", "Biswa"]) == 0
+    assert nak.main(["address", "on", "--days", "30", "--name", "the operator"]) == 0
     first = state["row"]["aid"]
     capsys.readouterr()
     assert nak.main(["address", "on"]) == 0

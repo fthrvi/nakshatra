@@ -1,6 +1,6 @@
 """client.py signs pillar GETs over the full path, including the query.
 
-Since the Sthambha pillar's auth hardening, /chain and /peers reject an unsigned GET with 401, so `--registry` (and the
+Since the inference runtime pillar's auth hardening, /chain and /peers reject an unsigned GET with 401, so `--registry` (and the
 serve's `registry_url` model entries) need a keyid resolved from release state.
 """
 import base64
@@ -198,7 +198,7 @@ def test_an_unsigned_stream_still_starts_with_no_metadata(monkeypatch):
 
 def test_sign_participation_metadata_verifies_for_that_method(monkeypatch):
     """An authenticated worker refused the unsigned SignParticipation with UNAUTHENTICATED, so every
-    stage went unsigned and earned nothing (bro, 2026-10-13). The client now signs it like Forward."""
+    stage went unsigned and earned nothing (worker_c, 2026-10-13). The client now signs it like Forward."""
     pub_hex = _signer(monkeypatch)
     req = pb.SignParticipationRequest(run_id="r", output_sha256="h", layer_start=0, layer_end=28)
     (key, header), = client._grpc_auth_metadata("SignParticipation", req.SerializeToString())

@@ -2,7 +2,7 @@
 """EAGLE-3 self-distillation data generator for Prithvi's own model.
 
 Pulls diverse instruction prompts, generates PRITHVI's own completions via a
-local llama-server (q8 gguf on ijru's 3060), and writes the ShareGPT-format
+local llama-server (q8 gguf on worker-c's 3060), and writes the ShareGPT-format
 JSONL that EAGLE-3's traineagle3/main.py expects:
 
     {"id": <int>, "conversations": [{"from":"human","value":<prompt>},

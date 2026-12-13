@@ -15,11 +15,11 @@ CFG = {
               "hidden_size": 8192, "wire_dtype": "f16", "full_gguf_path": "/m.gguf"},
     "hub": "fast", "slice_dir": "/tmp/bs", "prompt": "hi", "tokens": 8, "repeats": 1,
     "nodes": [
-        {"id": "fast",  "address": "10.0.0.1", "port": 5530, "vram_gb": 16,
+        {"id": "fast",  "address": "192.0.2.2", "port": 5530, "vram_gb": 16,
          "ram_gb": 64, "rpc_ms": 120, "vendor": "amd", "backend": "rocm"},
-        {"id": "slowA", "address": "10.0.0.2", "port": 5531, "vram_gb": 16,
+        {"id": "slowA", "address": "192.0.2.3", "port": 5531, "vram_gb": 16,
          "ram_gb": 64, "rpc_ms": 480, "vendor": "amd", "backend": "metal"},
-        {"id": "slowB", "address": "10.0.0.3", "port": 5532, "vram_gb": 16,
+        {"id": "slowB", "address": "192.0.2.4", "port": 5532, "vram_gb": 16,
          "ram_gb": 64, "rpc_ms": 460, "vendor": "amd", "backend": "metal"},
     ],
 }

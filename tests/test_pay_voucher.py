@@ -530,12 +530,12 @@ def test_channel_decoder_layout_and_neuron_compatibility():
     decoded = pay.decode_channel(fixture)
     assert decoded == _channel(cap=10_000, redeemed=123)
 
-    neuron = Path("/home/prithvi/neuron/python/chain/program_client.py")
+    neuron = Path("~/neuron/python/chain/program_client.py")
     if not neuron.exists():
         pytest.skip("read-only neuron checkout is absent")
     chain_dir = str(neuron.parent)
     solders_dir = Path(
-        "/home/prithvi/.cache/nak-solana/venv-chain/lib/python3.12/site-packages")
+        "~/.cache/nak-solana/venv-chain/lib/python3.12/site-packages")
     added_solders = solders_dir.exists()
     if added_solders:
         sys.path.insert(0, str(solders_dir))
@@ -1637,7 +1637,7 @@ def test_consumer_refuses_receipt_claiming_more_tokens_than_received(
 
 @pytest.mark.parametrize("url", [
     "http://api.devnet.solana.com",
-    "http://10.42.0.1:8899",
+    "http://192.0.2.2:8899",
     "ftp://127.0.0.1:8899",
     "https://",
 ])

@@ -1,7 +1,7 @@
 # Using Nakshatra from an agent harness
 
-An invited node has two local interfaces. Neither one grants access to Biswa's WireGuard mesh,
-Prithvi, his gateway, or any mesh MCP doorway.
+An invited node has two local interfaces. Neither one grants access to the operator's WireGuard mesh,
+the agent harness, his gateway, or any mesh MCP doorway.
 
 - `~/.local/bin/nak-mcp` is a stdio MCP server for messages, tasks, inference credits, worker
   status, model discovery, and a simple ask operation.
@@ -182,4 +182,4 @@ There are 20 default tools and 4 connection/report tools enabled only with `--al
 | `nak_report` | Files a node-signed report about an existing contact for operator review. | Disabled by default; reports are untrusted claims, always carry MCP provenance and its five/day cap, refuse secret-shaped text or malformed evidence IDs, and never suspend a node or trigger another action. |
 
 `--allow-connect` enables only the last four tools. It does not add suspension, worker controls, gateway
-controls, account selection, private-mesh routes, or access to `10.42.0.x` services.
+controls, account selection, private-mesh routes, or access to `<mesh-addr-range>` services.

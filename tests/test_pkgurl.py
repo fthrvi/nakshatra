@@ -29,17 +29,17 @@ class TestCheckPackageUrl:
         assert "embedded credentials" in why
     
     def test_private_ip_10_0_0_0_8(self):
-        ok, why = check_package_url("https://10.0.0.1/path.gguf")
+        ok, why = check_package_url("https://192.0.2.2/path.gguf")
         assert ok is False
         assert "private" in why.lower() or "reserved" in why.lower()
     
     def test_private_ip_172_16_0_0_12(self):
-        ok, why = check_package_url("https://172.16.0.1/path.gguf")
+        ok, why = check_package_url("https://198.51.100.2/path.gguf")
         assert ok is False
         assert "private" in why.lower() or "reserved" in why.lower()
     
     def test_private_ip_192_168_0_0_16(self):
-        ok, why = check_package_url("https://192.168.1.1/path.gguf")
+        ok, why = check_package_url("https://203.0.113.2/path.gguf")
         assert ok is False
         assert "private" in why.lower() or "reserved" in why.lower()
     

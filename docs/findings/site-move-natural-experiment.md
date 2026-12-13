@@ -1,6 +1,6 @@
 # The doctrine, confirmed by accident: same split, same hardware, 10.5× slower (2026-08-01)
 
-ijru moved to a different site overnight. Nothing about the model, the slices, the
+worker-b moved to a different site overnight. Nothing about the model, the slices, the
 build, or the prompt changed — only the link between the two stages. That makes
 this the cleanest test of "route, don't split" the project has ever had, because
 it is the *same split*, not a re-implementation.
@@ -8,9 +8,9 @@ it is the *same split*, not a re-implementation.
 | | link RTT | throughput |
 |---|---|---|
 | 2026-07-29, both stages on the home LAN | ~0.3 ms | **51.16 tok/s** |
-| 2026-08-01, ijru behind WireGuard at another site | **~190 ms** | **4.85 tok/s** |
+| 2026-08-01, worker-b behind WireGuard at another site | **~190 ms** | **4.85 tok/s** |
 
-Same chain (`qwen3-30b-q3-chain-v2.yaml`, hub ROCm L0-15 + ijru CUDA L15-48), same
+Same chain (`qwen3-30b-q3-chain-v2.yaml`, hub ROCm L0-15 + worker-b CUDA L15-48), same
 prompt ("Explain, step by step, why the sky appears blue…"), same 96-token budget.
 96 tokens in 19.8 s.
 
@@ -29,7 +29,7 @@ link for it, every single token.
 
 ## The gap this exposes
 
-`elastic_unconscious` gates escalation on **free VRAM only**. With ijru remote it
+`elastic_unconscious` gates escalation on **free VRAM only**. With worker-b remote it
 still selects the split chain — 4.85 tok/s — when routing a whole 14B on the hub
 would be several times faster. The selector cannot see the one variable that
 just changed by three orders of magnitude.
@@ -42,8 +42,8 @@ open question.
 
 ## Operational note
 
-Every hardcoded LAN address for ijru broke at once, silently: the new site reuses
-the same `10.0.0.0/24` range, so `10.0.0.233` did not fail loudly, it just went
-nowhere, and the capacity gate reported "ijru 0.0 free" — which reads as *busy*
+Every hardcoded LAN address for worker-b broke at once, silently: the new site reuses
+the same `192.0.2.10/24` range, so `192.0.2.10` did not fail loudly, it just went
+nowhere, and the capacity gate reported "worker-b 0.0 free" — which reads as *busy*
 rather than *moved*. Address roaming nodes by overlay IP or ssh alias only. The
 overlay address is identity; the LAN address is merely location.

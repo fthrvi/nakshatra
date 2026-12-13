@@ -47,7 +47,7 @@ sub-GGUFs**.
    cryptography numpy<2 gguf pyyaml` (NOT the full torch/hivemind setup.cfg
    stack). `source .venv/bin/activate`.
 2. **The gRPC worker daemon.** ✅ Built: `cmake --build <llama.cpp>/build
-   --target llama-nakshatra-worker` → `/home/prithvi/llama.cpp/build/bin/
+   --target llama-nakshatra-worker` → `$HOME/llama.cpp/build/bin/
    llama-nakshatra-worker`. **Verified loading a P2-provisioned sub-GGUF:** it
    runs the partial-load patch (`nakshatra partial-load: layers [0,8) of 16`) and
    reports `[daemon] ready`. So package→provision→daemon-load is proven against
@@ -62,7 +62,7 @@ sub-GGUFs**.
 > unaffected.
 
 Workers run CPU-only (`--n-gpu-layers 0`) so the run does **not** contend with
-Prithvi's GPU.
+the agent harness's GPU.
 
 ## §10 — PASSED end-to-end (2026-06-11)
 

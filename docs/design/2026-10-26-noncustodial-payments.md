@@ -1,12 +1,12 @@
 # Nakshatra non-custodial payments on Solana
 
-**Status:** design, not built. 2026-10-26. Devnet now; mainnet is Biswa's call.
+**Status:** design, not built. 2026-10-26. Devnet now; mainnet is the operator's call.
 **Supersedes:** the money half of `2026-10-14-solana-usdc-credits.md` (custodial vault, deposit
 accounts, sweeps, payouts) and the escrow-transfer money moves of
 `2026-10-15-payment-bound-admission.md` §1.1/§4.1. The *admission* half of both (claim tokens,
 direct-only transport, per-worker cumulative receipts, session isolation) carries over unchanged.
 
-**Owner decisions (Biswa, 2026-10-26):**
+**Owner decisions (the operator, 2026-10-26):**
 - Nakshatra never holds anyone's assets. The treasury only earns a fee on transactions. Users load
   and transact from their own wallets.
 - Adding Nakshatra to a harness creates the user's wallet automatically, on their own device, with
@@ -56,8 +56,8 @@ per-payer escrow.
 
 Toolchain on the hub: anchor-cli 1.2.0 (avm), cargo-build-sbf 4.1.0 / platform-tools v1.54,
 solana-cli 4.1.2, `solana-test-validator`. Starting point: the untracked Anchor scaffold at
-`/home/prithvi/neuron-escrow/escrow/` (counter template only), moved to
-`/home/prithvi/neuron/programs/nakshatra_pay/`. Classic SPL Token only (`spl_token::ID` pinned; no
+`$HOME/neuron-escrow/escrow/` (counter template only), moved to
+`$HOME/<adjacent-project-path>`. Classic SPL Token only (`spl_token::ID` pinned; no
 token-2022, no transfer hooks); the mint is pinned in `Config`.
 
 ### 2.1 Accounts (all PDAs, bump stored, Anchor discriminators)
@@ -225,7 +225,7 @@ and a second program would double the audit surface and the upgrade-authority ex
 
 ## 7. Fees, fee wallet, indexer and reconcile
 
-- **Fee:** taken only on `channel_redeem` and task "pay", from the delta, at the `fee_bps` snapshotted at open. A config change never re-prices work already in flight. The program caps it at 10%; the devnet default is **1%**; the mainnet value is Biswa's call.
+- **Fee:** taken only on `channel_redeem` and task "pay", from the delta, at the `fee_bps` snapshotted at open. A config change never re-prices work already in flight. The program caps it at 10%; the devnet default is **1%**; the mainnet value is the operator's call.
 - **Fee wallet:** a USDC token account owned by a Squads multisig (on devnet, a vault-held key is acceptable). Fees are the only thing the treasury ever holds.
 - **Indexer:** the loop stays and the source changes. It reads `getSignaturesForAddress(program_id)` at finalized, parses `emit_cpi` events, and writes `chain_events`. `solana_rpc.py` carries over unchanged.
 - **Reconcile** (signed daily report, kill file, Buzz alert) checks new invariants per escrow:
@@ -295,17 +295,17 @@ The Neuron SQLite stays as the admission meter; its money tables stop being writ
 
 | # | Milestone | Test |
 |---|---|---|
-| M0 | Move the scaffold to `neuron/programs/nakshatra_pay/`; pin anchor 1.2.0 and platform-tools; `Config` and the config instructions | `anchor test` on a local validator: init; a fee over the cap is rejected; two-step authority |
+| M0 | Move the scaffold to `<adjacent-project-path>`; pin anchor 1.2.0 and platform-tools; `Config` and the config instructions | `anchor test` on a local validator: init; a fee over the cap is rejected; two-step authority |
 | M1 | Escrow: init, deposit, withdraw, close; vault PDA | withdraw > uncommitted fails; a raw SPL transfer into the vault is counted; close refunds rent; a token-2022 mint is rejected |
 | M2 | Delegate, Channel, `channel_redeem` with the ed25519 parser | adversarial matrix: wrong signer; offsets pointing at another instruction; size ≠ 88; tampered total; replay; total > cap; redeem on Closing after `close_at`; delegate cap exceeded or expired; an existing voucher still redeems after revoke; fee floor; pause blocks open but not close/withdraw; clock warp for grace |
 | M3 | Task family, arbiter, `task_timeout` | port the task-hold test cases: silence pays, expired refund, dispute → resolve pay/refund, the 14-day backstop pays, the arbiter cannot act on Open or Submitted |
-| M4 | Python: `neuron/python/chain/program_client.py` (instruction builders from the IDL); voucher sign/verify in `paid_admission.py` (consumer signs; worker verifies and stops serving without a voucher); `nak pay` CLI; `ChainTaskAdapter`; capacity check behind `NAK_PAY_MODE=chain` (unset = today's behaviour) | temp HOME, fake presence, fake worker: a paid session against the test validator, with the voucher chain matching the receipts; both repos' tests green |
+| M4 | Python: `<adjacent-project-path>` (instruction builders from the IDL); voucher sign/verify in `paid_admission.py` (consumer signs; worker verifies and stops serving without a voucher); `nak pay` CLI; `ChainTaskAdapter`; capacity check behind `NAK_PAY_MODE=chain` (unset = today's behaviour) | temp HOME, fake presence, fake worker: a paid session against the test validator, with the voucher chain matching the receipts; both repos' tests green |
 | M4a | **Onboarding wallet** (§13.1–13.3, 13.5) | see §13.6 |
 | M4b | **Fee sponsorship** (§13.4) | see §13.6 |
 | M4c | **Automatic delegate and starter** (§13.3–13.4) | see §13.6 |
 | M5 | Crank (the payout.py engine reused: sign before broadcast, process lock, kill file, dry-run unless `NAK_CRANK=on`); indexer on program events; reconcile invariants; systemd units default-disabled | end to end on the test validator: deposit → delegate → session → voucher → crank redeem; worker receives delta − fee, the fee wallet receives the fee, reconcile is clean; a bogus voucher is refused and flagged |
-| M6 | Devnet drill with Biswa present: a real wallet, a real worker, one task disputed and resolved by the arbiter; then retire the custodial routes | the explorer and the signed reconcile report agree; the old routes return 404 |
-| M7 | Mainnet gate (Biswa only): multisig, audit, TVL cap, legal check (fee income only, no transmission of user funds) | — |
+| M6 | Devnet drill with the operator present: a real wallet, a real worker, one task disputed and resolved by the arbiter; then retire the custodial routes | the explorer and the signed reconcile report agree; the old routes return 404 |
+| M7 | Mainnet gate (the operator only): multisig, audit, TVL cap, legal check (fee income only, no transmission of user funds) | — |
 
 **Rollback at every step:**
 - The program is additive on devnet.
@@ -323,7 +323,7 @@ The Neuron SQLite stays as the admission meter; its money tables stop being writ
 - the `settle.py` adapter contract;
 - consumer invites with `starter`.
 
-## 12. The one decision for Biswa
+## 12. The one decision for the operator
 
 **Inference vouchers are final: no 7-day hold, no arbiter and no refund on channel redeems.** This
 reverses the 2026-10-15 decision on seven-day maturity for paid earnings.
@@ -373,7 +373,7 @@ today.
 | Linux (the supported node OS) | raw seed file 0600 in a 0700 directory | identical to the node key; a TPM cannot sign ed25519 and sealing only re-wraps a file (optional later); libsecret needs a desktop session that headless nodes lack |
 | Windows | the same file inside the WSL distro | DPAPI/Credential Manager are unreachable from WSL without PowerShell interop, and the WSL filesystem is readable by the same Windows user anyway, so DPAPI adds nothing against same-user malware |
 | macOS (consumer harness, when it exists) | a Keychain generic-password item holding the seed | the Secure Enclave cannot hold ed25519 (P-256 only) |
-| Hub (Biswa's own node) | vault entry `nak-pay-wallet`, custody `broker` via :8902 | the existing pattern |
+| Hub (the operator's own node) | vault entry `nak-pay-wallet`, custody `broker` via :8902 | the existing pattern |
 
 ### 13.3 Key relationship: a separate wallet key, with the node key as its delegate
 
@@ -443,13 +443,13 @@ which is worse than no backup. Instead:
 | M4c | `nak pay ensure` (automatic delegate with defaults, the local soft cap, renewal); `nak pay limits`; inviter `--starter` → delegate on the inviter's escrow | after `nak pay faucet`, the delegate exists with 5 USDC / 30 days and the gateway completes a paid session with no human prompt (file custody); broker custody asks exactly once; a starter invite lets an empty escrow run a paid session from the inviter's escrow; revoke stops it |
 
 Rollback for all three: the files are additive (`~/.nakshatra/pay/`), and the sponsor route is off
-unless `NAK_PAY_SPONSOR=on`. Nothing here touches the hub GPU, Prithvi's gateway environment or the
+unless `NAK_PAY_SPONSOR=on`. Nothing here touches the hub GPU, the agent harness's gateway environment or the
 outreach loop.
 
 The devnet defaults (5 USDC / 30-day delegate, 1 USDC per transaction, the 20 USDC backup warning,
 0.02 SOL/day sponsorship) can each be changed with one config line.
 
-## 14. Owner revisions (Biswa, 2026-10-26) — these override earlier sections
+## 14. Owner revisions (the operator, 2026-10-26) — these override earlier sections
 
 1. **No fee sponsorship.** Drop §13.4 item 1, the `POST /pay/sponsor` route and milestone M4b. Users
    hold the SOL for their own transactions (about 0.01 SOL once for rent, refunded on close, plus

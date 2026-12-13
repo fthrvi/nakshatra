@@ -21,7 +21,7 @@ def test_route_whole_is_one_solo_worker():
 
 
 def test_even_split_modes_and_full_coverage():
-    c = g.even_split("m", 4096, 32, [("hub", "127.0.0.1", 5540), ("ijru", "127.0.0.1", 5571)], "/sl")
+    c = g.even_split("m", 4096, 32, [("hub", "127.0.0.1", 5540), ("worker_b", "127.0.0.1", 5571)], "/sl")
     w = c["workers"]
     assert [x["mode"] for x in w] == ["first", "last"]
     assert w[0]["layer_range"] == [0, 16] and w[1]["layer_range"] == [16, 32]
@@ -54,7 +54,7 @@ def test_build_chain_rejects_incomplete_coverage():
 
 
 def test_slice_path_is_content_addressed():
-    c = g.route_whole("dsr1", 4096, 32, ("hub", "10.0.0.1", 5540), "/home/x/.nakshatra/slices")
+    c = g.route_whole("dsr1", 4096, 32, ("hub", "192.0.2.2", 5540), "~/.nakshatra/slices")
     assert c["workers"][0]["sub_gguf_path"].endswith("dsr1@x-L0-32.gguf")
 
 
@@ -64,15 +64,15 @@ def test_nodes_from_roster_order_and_parse(tmp_path):
     r = tmp_path / "roster.tsv"
     r.write_text("# header\n"
                  "pk1\thub\tme\tself\tt\t127.0.0.1:5540\n"
-                 "pk2\tijru\top\ttrusted\tt\t10.51.0.14:5571\n")
+                 "pk2\tworker_b\top\ttrusted\tt\t192.0.2.15:5571\n")
     assert g.nodes_from_roster(str(r)) == \
-        [("hub", "127.0.0.1", 5540), ("ijru", "10.51.0.14", 5571)]   # file order preserved
+        [("hub", "127.0.0.1", 5540), ("worker_b", "192.0.2.15", 5571)]   # file order preserved
 
 
 def test_nodes_from_roster_rejects_placeholder_port(tmp_path):
     import pytest
     r = tmp_path / "r.tsv"
-    r.write_text("pk\tijru\top\ttrusted\tt\t127.0.0.1:__IJRU_TUNNEL_PORT__\n")
+    r.write_text("pk\tworker-c\top\ttrusted\tt\t127.0.0.1:__WORKER_C_TUNNEL_PORT__\n")
     with pytest.raises(ValueError):
         g.nodes_from_roster(str(r))                                   # must substitute the tunnel port
 
@@ -80,14 +80,14 @@ def test_nodes_from_roster_rejects_placeholder_port(tmp_path):
 def test_gather_nodes_roster_plus_node(tmp_path):
     r = tmp_path / "r.tsv"
     r.write_text("pk\thub\tme\tself\tt\t127.0.0.1:5540\n")
-    nodes = g._gather_nodes(str(r), [("ijru", "10.51.0.14", 5571)])   # roster then --node
-    assert nodes == [("hub", "127.0.0.1", 5540), ("ijru", "10.51.0.14", 5571)]
+    nodes = g._gather_nodes(str(r), [("worker_b", "192.0.2.15", 5571)])   # roster then --node
+    assert nodes == [("hub", "127.0.0.1", 5540), ("worker_b", "192.0.2.15", 5571)]
 
 
 def test_pick_route_node():
-    nodes = [("hub", "h", 1), ("ijru", "i", 2)]
+    nodes = [("hub", "h", 1), ("worker_b", "i", 2)]
     assert g._pick(nodes, None) == ("hub", "h", 1)                    # default = first
-    assert g._pick(nodes, "ijru") == ("ijru", "i", 2)
+    assert g._pick(nodes, "worker_b") == ("worker_b", "i", 2)
     import pytest
     with pytest.raises(SystemExit):
         g._pick(nodes, "nope")

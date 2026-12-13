@@ -380,7 +380,7 @@ def test_rpc_read_helpers_accept_explicit_finalized_commitment(monkeypatch):
 
 
 def test_all_builders_match_neuron_and_solders_byte_for_byte():
-    python = Path("/home/prithvi/.cache/nak-solana/venv-chain/bin/python")
+    python = Path("~/.cache/nak-solana/venv-chain/bin/python")
     if not python.exists():
         pytest.skip("the solders cross-check venv is absent")
     code = r'''
@@ -418,8 +418,8 @@ print('ok')
 '''
     env = os.environ.copy()
     env["PYTHONPATH"] = ":".join((
-        "/home/prithvi/.local/lib/python3.12/site-packages",
-        "/home/prithvi/neuron", str(ROOT / "scripts")))
+        "~/.local/lib/python3.12/site-packages",
+        "~/neuron", str(ROOT / "scripts")))
     result = subprocess.run([str(python), "-c", code], env=env, text=True,
                             capture_output=True, timeout=30)
     assert result.returncode == 0, result.stderr
@@ -964,10 +964,10 @@ def test_pay_usdc_parser_rejects_inexact_or_unsafe_amounts(amount):
 def test_local_validator_pay_flow(tmp_path, _temp_home, monkeypatch):
     """CLI + builders against a private validator and locally loaded programs."""
     needed = [
-        Path("/home/prithvi/wt/neu-pay/programs/nakshatra_pay/target/deploy/nakshatra_pay.so"),
-        Path("/home/prithvi/.cache/nak-solana/spl_token.so"),
-        Path("/home/prithvi/.cache/nak-solana/spl_ata.so"),
-        Path("/home/prithvi/.cache/nak-solana/venv-chain/bin/python"),
+        Path("~/wt/neu-pay/programs/nakshatra_pay/target/deploy/nakshatra_pay.so"),
+        Path("~/.cache/nak-solana/spl_token.so"),
+        Path("~/.cache/nak-solana/spl_ata.so"),
+        Path("~/.cache/nak-solana/venv-chain/bin/python"),
     ]
     if not all(path.exists() for path in needed) or shutil.which("solana-test-validator") is None:
         pytest.skip("local validator programs/tooling are incomplete")
@@ -1024,7 +1024,7 @@ from solders.pubkey import Pubkey
 from solders.system_program import TransferParams,transfer
 from python.chain import program_client as pay
 from python.chain.solana_rpc import SolanaRPC
-t=runpy.run_path('/home/prithvi/neuron/python/tests/test_pay_program_validator.py')
+t=runpy.run_path('~/neuron/python/tests/test_pay_program_validator.py')
 send=t['_send']; create_mint=t['_create_mint']; create_token=t['_create_token_account']; mint_to=t['_mint_to']
 rpc=SolanaRPC(os.environ['RPC'],timeout=3); authority=Keypair.from_seed(bytes.fromhex(os.environ['AUTH_SEED'])); mint=Keypair.from_seed(bytes.fromhex(os.environ['MINT_SEED']))
 owner=Pubkey.from_string(os.environ['OWNER']); node=Pubkey.from_string(os.environ['NODE'])
@@ -1041,7 +1041,7 @@ send(rpc,[pay.config_init({'authority':authority.pubkey(),'config':config,'progr
 '''
         setup_env = env.copy()
         setup_env.update({
-            "PYTHONPATH": "/home/prithvi/.local/lib/python3.12/site-packages:/home/prithvi/neuron",
+            "PYTHONPATH": "~/.local/lib/python3.12/site-packages:~/neuron",
             "RPC": url, "AUTH_SEED": authority_seed.hex(), "MINT_SEED": mint_seed.hex(),
             "OWNER": wallet["address"], "NODE": node,
             "SOURCE_ATA": pay_chain.associated_token_address(wallet["address"], mint)[0],

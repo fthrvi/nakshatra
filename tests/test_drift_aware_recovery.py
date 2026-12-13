@@ -94,7 +94,7 @@ def test_primary_keyset_includes_drift_class():
 def test_config_built_primary_enforces_drift_class():
     # YAML-shaped worker: classA primary, a classB alternate (must be refused)
     # and a classA alternate (must be the one chosen).
-    raw = {"id": "w0", "address": "10.0.0.1", "port": 5530,
+    raw = {"id": "w0", "address": "192.0.2.2", "port": 5530,
            "layer_range": [0, 8], "mode": "first", "drift_class": "classA",
            "alternates": [
                {"id": "altB", "drift_class": "classB"},   # wrong build → skip
@@ -105,7 +105,7 @@ def test_config_built_primary_enforces_drift_class():
     assert advanced is w and w["cursor"] == 2              # skipped altB, took altA
 
 def test_config_built_primary_locks_when_only_mismatch():
-    raw = {"id": "w0", "address": "10.0.0.1", "port": 5530,
+    raw = {"id": "w0", "address": "192.0.2.2", "port": 5530,
            "layer_range": [0, 8], "mode": "first", "drift_class": "classA",
            "alternates": [{"id": "altB", "drift_class": "classB"}]}
     w = _build_worker_like_client(raw)

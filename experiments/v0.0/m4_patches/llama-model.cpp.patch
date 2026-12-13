@@ -1,5 +1,5 @@
---- /home/operator/llama.cpp/src/llama-model.cpp.orig
-+++ /home/operator/llama.cpp/src/llama-model.cpp
+--- ~/llama.cpp/src/llama-model.cpp.orig
++++ ~/llama.cpp/src/llama-model.cpp
 @@ -2575,6 +2575,28 @@
  }
  

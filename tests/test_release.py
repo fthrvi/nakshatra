@@ -885,7 +885,7 @@ def test_versions_are_immutable(env):
 
 
 def test_update_run_from_the_installed_copy_works(env, monkeypatch):
-    # Regression (found on blackwell 2026-10-02): the update service runs the installer from the
+    # Regression (found on worker_a 2026-10-02): the update service runs the installer from the
     # node's own copy; copying it "onto itself" crashed after `current` had already switched.
     _build(env, "0.1.0")
     env["inst"].install(str(env["dist"]), "canary", env["pub"])

@@ -14,7 +14,7 @@ Operationalises [`docs/v0.0-validation-plan.md`](../../docs/v0.0-validation-plan
 | Host | `operator@node-e` (Tailscale `203.0.113.11`) |
 | Hardware | Intel iMac, AMD Radeon Pro 5700 XT, 64 GB RAM, macOS 26.2 |
 | llama.cpp | version 8142 (commit `8c2c0108d`), Vulkan/MoltenVK build |
-| Source GGUF | `/Users/operator/models/llama-3.3-70b/Llama-3.3-70B-Instruct-Q4_K_M.gguf` (40 GB, 80 blocks, 724 tensors) |
+| Source GGUF | `~/models/llama-3.3-70b/Llama-3.3-70B-Instruct-Q4_K_M.gguf` (40 GB, 80 blocks, 724 tensors) |
 | Script | [`partial_gguf.py`](partial_gguf.py) using `gguf-py` from llama.cpp source tree |
 | Cut | `--keep 20` (retain blocks `blk.0`–`blk.19`, drop `blk.20`–`blk.79`) |
 
@@ -120,7 +120,7 @@ The full reproduction recipe lives in [`partial_gguf.py`](partial_gguf.py) and [
 ssh operator@node-e
 cd ~/nakshatra-v0 && source venv/bin/activate
 python partial_gguf.py \
-  /Users/operator/models/llama-3.3-70b/Llama-3.3-70B-Instruct-Q4_K_M.gguf \
+  ~/models/llama-3.3-70b/Llama-3.3-70B-Instruct-Q4_K_M.gguf \
   /tmp/partial_layersonly.gguf --keep 20 --keep-output
 ~/llama.cpp/build/bin/llama-cli -m /tmp/partial_layersonly.gguf -p "Hello" -n 1
 ```

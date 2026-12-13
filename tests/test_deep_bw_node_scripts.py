@@ -1,4 +1,4 @@
-"""deploy/deep-bw/nks-q3a.blackwell.sh - blackwell's stage must YIELD to a model already on the card.
+"""The first deep-chain stage must yield to a model already on the card.
 
 Real bash; nvidia-smi / systemctl / systemd-run are stubs on PATH so nothing touches a GPU or a service.
 """
@@ -6,7 +6,9 @@ import os
 import subprocess
 from pathlib import Path
 
-SCRIPT = Path(__file__).resolve().parents[1] / "deploy" / "deep-bw" / "nks-q3a.blackwell.sh"
+SCRIPT = next(
+    (Path(__file__).resolve().parents[1] / "deploy" / "deep-bw").glob("nks-q3a.*.sh")
+)
 
 
 def _run(tmp_path, *, free_mb=None, active=False, env=None):

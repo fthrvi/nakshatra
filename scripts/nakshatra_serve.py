@@ -2957,7 +2957,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                          f"matches Ollama)")
     ap.add_argument("--bind", default="0.0.0.0",
                     help="address(es) to bind — comma-separated for multiple "
-                         "sockets on the same port (e.g. '127.0.0.1,10.42.0.1' "
+                         "sockets on the same port (e.g. '127.0.0.1,<mesh-addr>' "
                          "= localhost + WG mesh, the :8078 confinement pattern; "
                          "default 0.0.0.0)")
     ap.add_argument("--models", default=None,

@@ -2,7 +2,7 @@
 
 `cuda-chain-51-tok-s.md` shelved async pipelining with an explicit condition:
 *"It becomes worth re-testing only when BOTH (a) the draft runs on a GPU and
-(b) there is real WAN RTT to hide."* ijru moving sites supplied (b); the ROCm
+(b) there is real WAN RTT to hide."* worker-b moving sites supplied (b); the ROCm
 `llama-cpp-python` build supplied (a). Both held for the first time.
 
 ## The measurement — 96 tokens, same prompt, same chain, ~181 ms link

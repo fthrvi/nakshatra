@@ -4,7 +4,7 @@ Found by the 2026-09-21 Fable+astra consult of the scale-to-zero chain:
   * begin() re-probed the chain on EVERY request (~1 s to a far node) -> cache a positive answer;
   * two overlapping cold requests each launched the workers -> one summon, the other waits;
   * a /lease that failed (409 on a cold chain) left NO lease id, and is_expired() is False for "no lease" -> the chain was never
-    reaped and held its GPUs (blackwell's coder could not load) forever -> fall back to the local idle clock, and take the lease
+    reaped and held its GPUs (worker_a's coder could not load) forever -> fall back to the local idle clock, and take the lease
     once the chain is up;
   * a reap decided outside the lock could stop workers under a request that arrived meanwhile;
   * a request longer than the pillar's lease grace let the lease lapse under it -> renew while busy.

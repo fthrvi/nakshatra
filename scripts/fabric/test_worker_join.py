@@ -1,5 +1,5 @@
 """Outsider GPU worker self-join: default-deny, tiered admission, and THE IDENTITY FIREWALL —
-a stranger's GPU pools compute for general models but is NEVER assigned Prithvi's sensitive self."""
+a stranger's GPU pools compute for general models but is NEVER assigned the agent harness's sensitive self."""
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -7,7 +7,7 @@ import worker_join as wj
 
 # tier ranks mirror admission.py (stranger<known<trusted<self); injected so the test needs no control plane
 RANK = {"stranger": 0, "known": 1, "trusted": 2, "self": 3}
-# model policy: Prithvi's own brain is SENSITIVE (self-only); a public model is general.
+# model policy: the agent harness's own brain is SENSITIVE (self-only); a public model is general.
 MODEL_MIN = {"prithvi-brain": "self", "prithvi-journal": "self", "public-llama-70b": "stranger"}
 
 

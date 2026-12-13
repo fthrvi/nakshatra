@@ -44,12 +44,12 @@ not share the person or release principal credential.
 
 The staged broker installer gains `--import-nak-wallet`. It follows the existing transactional
 person-key import, which prepares one principal addition before touching authority state and keeps a
-rollback record (`/home/prithvi/trisul@forgejo/main:infra/pillar-agent/deploy/prithvi-broker/install.sh:1352-1405`).
+rollback record (`$HOME/trisul@forgejo/main:infra/pillar-agent/deploy/prithvi-broker/install.sh:1352-1405`).
 The wallet import does the following:
 
 1. Inventory `wallet.ed25519` copies by SHA-256 only (never file content) across the known Syncthing
    roots, `backup-sources.tsv` targets, memory-sync roots, and git history, and report the count to
-   Biswa in his install step.
+   the operator in his install step.
 2. Refuse unless the staged package digest, broker pre-state, source ownership/mode, `wallet.pub`,
    `custody=file`, node id, and broker policy are all valid. Derive the public key inside the trusted
    import helper and require a byte-for-byte match with `wallet.pub`; never print seed bytes.
@@ -64,7 +64,7 @@ The wallet import does the following:
    user's seed to a root-owned retired path, set it to mode `000`, and verify it is no longer readable
    through any installer-declared active source. Do not delete it. This follows the existing
    broker-key retirement pattern
-   (`/home/prithvi/trisul@forgejo/main:infra/pillar-agent/deploy/prithvi-broker/README.md:292-305`). A
+   (`$HOME/trisul@forgejo/main:infra/pillar-agent/deploy/prithvi-broker/README.md:292-305`). A
    failure before that boundary restores `custody=file` and the original source. A failure after it
    leaves the broker stopped or restores the complete old state; it never leaves two active copies.
 
@@ -86,11 +86,11 @@ remain unavailable: those commands intentionally load and disclose the file seed
 (`scripts/network/nak.py:1230-1253`). Import is custody migration, not key generation or rotation.
 
 The rehearsal harness adds mode `import-nak-wallet`; today it accepts only person and release modes
-(`/home/prithvi/trisul@forgejo/main:infra/pillar-agent/deploy/prithvi-broker/rehearsal/run.sh:26-31`).
+(`$HOME/trisul@forgejo/main:infra/pillar-agent/deploy/prithvi-broker/rehearsal/run.sh:26-31`).
 The new mode uses throwaway material in the network-disabled sealed container, proves source
 retirement, public projection, idempotent resume, and full rollback, and never mounts the real home.
 That matches the current harness boundary
-(`/home/prithvi/trisul@forgejo/main:infra/pillar-agent/deploy/prithvi-broker/rehearsal/README.md:16-18,43-53`).
+(`$HOME/trisul@forgejo/main:infra/pillar-agent/deploy/prithvi-broker/rehearsal/README.md:16-18,43-53`).
 
 ## 3. Sign request and response
 
@@ -117,7 +117,7 @@ new approval gets a new key; a replacement for the same logical payment act rema
 act's local attempt journal and is allowed only after its prior signed transaction is reconciled. The
 broker requires the field and returns the existing request only when the same principal/key names the
 same request fingerprint
-(`/home/prithvi/trisul@forgejo/main:infra/pillar-agent/pillar_signer_broker.py:1167-1174,1228-1261`).
+(`$HOME/trisul@forgejo/main:infra/pillar-agent/pillar_signer_broker.py:1167-1174,1228-1261`).
 Thus a lost enqueue response is recovered without creating a second approval.
 
 The broker permits at most one outstanding wallet approval per principal. It refuses a second
@@ -151,7 +151,7 @@ perform the equivalent echoed-item and local signature checks
 The broker stores the canonical exact-content digest at enqueue and consumes one approved request
 at the sign endpoint. Its existing result path already distinguishes approved, declined, expired,
 and consumed states and makes the result receipt one-shot
-(`/home/prithvi/trisul@forgejo/main:infra/pillar-agent/pillar_signer_broker.py:1757-1783`).
+(`$HOME/trisul@forgejo/main:infra/pillar-agent/pillar_signer_broker.py:1757-1783`).
 For the wallet endpoint, the consumed record additionally stores `message_sha256`. Ed25519 signs the
 raw message, not its text rendering; the digest is the approval/audit binding. TTL is 60 seconds and
 is never extended. A retry may recover the result for the same request id, but a consumed request can
@@ -181,9 +181,9 @@ signer is refused.
 ### 4.2 Pinned program and exact allowlist
 
 The configured program id is `GLWqQsSqUsDkPvkc8rxcoQUyro7ZQd5denht21NtdTTo`
-(`/home/prithvi/neuron/programs/nakshatra_pay/programs/nakshatra_pay/src/lib.rs:13`). Anchor instruction
+(`$HOME/<adjacent-project-path>`). Anchor instruction
 data is discriminator plus the exact arguments; the program itself refuses trailing argument bytes
-(`/home/prithvi/neuron/programs/nakshatra_pay/programs/nakshatra_pay/src/lib.rs:18-85`). All integer
+(`$HOME/<adjacent-project-path>`). All integer
 fields below are little-endian.
 
 | Allowed instruction | Exact data | Required ordered accounts and signers | Approval fields | Ceiling |
@@ -198,7 +198,7 @@ fields below are little-endian.
 
 The account order and argument layouts above match the current Python builders
 (`scripts/network/pay_chain.py:219-231,257-290`) and the program account constraints
-(`/home/prithvi/neuron/programs/nakshatra_pay/programs/nakshatra_pay/src/instructions.rs:418-537,619-698`).
+(`$HOME/<adjacent-project-path>`).
 The decoder independently derives every PDA and ATA; it never trusts an account label from the
 caller.
 
@@ -211,7 +211,7 @@ matches the existing client quote path (`scripts/network/pay_chain.py:662-670`;
 `scripts/network/nak.py:996-1012`).
 
 `delegate_set` is `init_if_needed, payer = owner`, so an absent 115-byte delegate PDA charges the
-wallet rent (`/home/prithvi/neuron/programs/nakshatra_pay/programs/nakshatra_pay/src/instructions.rs:619-632`;
+wallet rent (`$HOME/<adjacent-project-path>`;
 `scripts/network/pay_chain.py:724`). For both the delegate PDA and wallet ATA, the broker recognizes
 three states: absent; correctly initialized under the expected program; or system-owned with zero
 data and any pre-funded lamports (a dusted, still-uninitialized account). It renders the actual
@@ -222,8 +222,8 @@ it always renders and ceilings the full rent-exempt minimum as worst-case rent b
 or dust can disappear before signing. Any other
 owner/data shape is refused. This matches Anchor's fund-then-allocate/assign path and the associated
 token program's equivalent PDA creation path
-(`/home/prithvi/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/anchor-syn-1.2.0/src/codegen/accounts/constraints.rs:1778-1815`;
-`/home/prithvi/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/spl-associated-token-account-1.1.3/src/tools/account.rs:27-53`).
+(`$HOME/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/anchor-syn-1.2.0/src/codegen/accounts/constraints.rs:1778-1815`;
+`$HOME/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/spl-associated-token-account-1.1.3/src/tools/account.rs:27-53`).
 Immediately before signing the broker repeats the account, lamport, and rent-quote reads and requires
 the rendered shortfall to be unchanged and no higher than
 `NAK_WALLET_MAX_DELEGATE_RENT_LAMPORTS` or `NAK_WALLET_MAX_ATA_RENT_LAMPORTS`. Current clients already
@@ -249,7 +249,7 @@ is refused in this revision. If a builder later emits it, its exact opcode, byte
 unit-price ceiling, position, and multiplicity must be reviewed and added before deployment.
 
 Root-owned `broker.env` must provide every ceiling explicitly; zero or missing values prevent the
-wallet principal from loading. These are the reviewed devnet defaults; Biswa may tighten them at
+wallet principal from loading. These are the reviewed devnet defaults; the operator may tighten them at
 install but may not raise them without another review.
 
 | `broker.env` ceiling | Reviewed devnet default |
@@ -288,7 +288,7 @@ spent amount. An older-generation delegate is eligible for the program's spent/d
 when `open_channels == 0` and `open_tasks == 0`; the approval shows the real pre-state and discloses
 that reset separately. Any stored `spent > cap_total` or unknown flag bits are malformed state and
 refused. These checks mirror the program transition
-(`/home/prithvi/neuron/programs/nakshatra_pay/programs/nakshatra_pay/src/instructions.rs:641-688`).
+(`$HOME/<adjacent-project-path>`).
 
 For a starter grant, F1 is enforced from message bytes alone: encoded `cap_total` must be at or below
 `min(NAK_WALLET_MAX_STARTER_CAP_TOTAL_MICRO_USDC, NAK_WALLET_MAX_STARTER_MICRO_USDC)` regardless of
@@ -298,7 +298,7 @@ reset), but state subtraction can never make over-ceiling bytes acceptable. This
 state-adjusted construction rule and prevents a false high `spent` from widening actual
 authority. The current starter construction lives in `scripts/network/nakd.py:1362-1418`; channel
 finalize does reduce `spent`
-(`/home/prithvi/neuron/programs/nakshatra_pay/programs/nakshatra_pay/src/instructions.rs:1166-1173`).
+(`$HOME/<adjacent-project-path>`).
 Self `delegate_set` similarly applies `NAK_WALLET_MAX_DELEGATE_MICRO_USDC` to the encoded absolute
 `cap_total`, not merely an increase.
 
@@ -307,7 +307,7 @@ Self `delegate_set` similarly applies `NAK_WALLET_MAX_DELEGATE_MICRO_USDC` to th
 A read-only lead check on 2026-11-04 found no account for
 `GLWqQsSqUsDkPvkc8rxcoQUyro7ZQd5denht21NtdTTo` on devnet: the program is not deployed, so it has no
 current ProgramData or upgrade authority to report. Deployment under the required 48-hour
-time-locked multisig, including the exact authority address, remains Biswa's decision and is a
+time-locked multisig, including the exact authority address, remains the operator's decision and is a
 prerequisite for rollout step 4 and the M6 live drill
 (`docs/design/2026-10-26-noncustodial-payments.md:307`).
 
@@ -341,7 +341,7 @@ An authorized upgrade can still occur after the final broker read while a signed
 valid. That residual window is only the recent-blockhash lifetime, approximately 60--90 seconds,
 versus the required 48-hour announced multisig timelock. The notice period gives operators time to
 quiesce signing and review the new binary; after activation, the old hash fails closed. Enabling a
-reviewed upgrade for subsequent transactions is never automatic: Biswa updates the pinned hash in
+reviewed upgrade for subsequent transactions is never automatic: the operator updates the pinned hash in
 root-owned `broker.env` as an explicit install step. A transaction signed immediately before an
 activation can still execute during its remaining validity window, so upgrade procedure must quiesce
 wallet signing across that short boundary rather than pretending the pin removes all TOCTOU risk.
@@ -527,7 +527,7 @@ does not touch the live broker.
    independently before adding the broker endpoint or clients.
 4. **Broker/unification lane:** add the dynamic wallet principal, root-owned wallet policy, one-shot
    endpoint, import transaction, environment ceilings, and rollback tests. This step is gated on
-   Biswa choosing deployment under the 48-hour time-locked multisig and the lane reporting the
+   the operator choosing deployment under the 48-hour time-locked multisig and the lane reporting the
    resulting ProgramData upgrade authority, code hash, and exact multisig address. Keep the service
    unchanged until the sealed rehearsal passes.
 5. **Nakshatra lane:** first land `pay/starter-attempt-fence` on main; then add the custody client,
@@ -537,21 +537,21 @@ does not touch the live broker.
 6. **Rehearsal owner:** run `rehearsal/run.sh --mode import-nak-wallet` with throwaway material in the
    sealed container; archive the PASS and reviewed package manifest. The M6 live drill remains
    blocked until the deployment gate in step 4 is satisfied.
-7. **Biswa:** decide whether and when to deploy the program under the 48-hour time-locked multisig.
+7. **the operator:** decide whether and when to deploy the program under the 48-hour time-locked multisig.
    On his Mac, independently compute the reviewed package's manifest digest from the pinned commit.
    On the hub, compare that digest, receive the SHA-256-only wallet-copy count, and perform only the
    documented `sudo` install/import invocation. A later reviewed program upgrade requires a separate
-   documented Biswa step to update the pinned program hash in root-owned `broker.env`; no daemon or
+   documented the operator step to update the pinned program hash in root-owned `broker.env`; no daemon or
    caller advances that trust pin. He does not otherwise edit policy, move key files by hand, run
    tests against the live service, or approve a rehearsal transaction.
 8. **Post-import verification by the unification lane:** as the unprivileged node user, confirm
    `wallet.pub`, `custody=broker`, absence of the seed from active user-readable paths, correct public
    projection, and a healthy authenticated principal. A live devnet approval is a separately
-   scheduled acceptance drill, not part of Biswa's install work. Rollout stops before any withdrawal
+   scheduled acceptance drill, not part of the operator's install work. Rollout stops before any withdrawal
    or mainnet action.
 
-Order is fixed: design note, unification review, pure decoder plus fixtures, Biswa's deployment
-decision and the authority report, broker/client build, sealed rehearsal, then Biswa's independent
+Order is fixed: design note, unification review, pure decoder plus fixtures, the operator's deployment
+decision and the authority report, broker/client build, sealed rehearsal, then the operator's independent
 digest and install. No mainnet enablement is bundled with this work.
 
 ## 9. Resolved answers and remaining decision
@@ -571,7 +571,7 @@ digest and install. No mainnet enablement is bundled with this work.
    target (`scripts/network/pay_autochannel.py:18-22`; `scripts/network/nak.py:820-821,1053-1060`;
    `scripts/network/nakd.py:111-113,1408-1425`), while adding hard absolute ceilings.
 
-The only remaining decision is Biswa's: whether and when to deploy the program, and which exact
+The only remaining decision is the operator's: whether and when to deploy the program, and which exact
 48-hour time-locked multisig will hold upgrade authority. That deployment is required before rollout
 step 4 or the M6 live drill; until then, only step 3 is authorized.
 
@@ -586,7 +586,7 @@ step 4 or the M6 live drill; until then, only step 3 is authorized.
 7. Added `preflight_wallet` and `ensure_wallet` to the broker-custody setup-rerun changes.
 8. Corrected redeemer custody: node-key payer only in broker custody; wallet payer in file custody.
 9. **Round 2:** superseded item 4: kept the program upgradeable; pinned ProgramData, reviewed code
-   hash, and the expected time-locked multisig authority, with explicit Biswa-controlled hash
+   hash, and the expected time-locked multisig authority, with explicit the operator-controlled hash
    advancement after review.
 10. **Round 2:** added system-owned zero-data dusted PDA/ATA state and ceilings on actual rent shortfall.
 11. **Round 2:** required a pre-broadcast attempt record and race-safe reconciliation before any

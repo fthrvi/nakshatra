@@ -176,7 +176,7 @@ def test_worker_status_redacts_secret_shaped_fields_and_key_paths(monkeypatch):
             "packages": [{"id": "llama32-3b", "verdict": "can serve"}],
         },
         "token": "secret",
-        "build": {"daemon_bin": "/home/u/.nakshatra/keys/worker.ed25519"},
+        "build": {"daemon_bin": "~/.nakshatra/keys/worker.ed25519"},
     })
     output = Server(_UnusedClient()).call("nak_worker_status", {})
     assert "secret" not in output and "worker.ed25519" not in output

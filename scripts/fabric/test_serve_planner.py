@@ -1,6 +1,6 @@
 """serve_planner — the last mile, tested without GPU or a live control plane.
 
-Proves: the IDENTITY FIREWALL gates the chain at every tier (a stranger never gets Prithvi's
+Proves: the IDENTITY FIREWALL gates the chain at every tier (a stranger never gets the agent harness's
 sensitive layers); eligible workers get a CONTIGUOUS, contract-valid assignment; and the planner
 refuses to serve rather than drop to a lower tier (default-deny)."""
 import sys
@@ -55,7 +55,7 @@ def test_split_rejects_impossible():
 
 # ── THE IDENTITY FIREWALL, applied to a real chain plan ─────────────────────────────────────────────
 def test_self_only_model_excludes_friend_and_stranger():
-    # Prithvi's own sensitive model: ONLY his self node may serve it.
+    # the agent harness's own sensitive model: ONLY his self node may serve it.
     pool = [_w("prithvi-self", "self", port=5540), _w("friend", "trusted", port=5550),
             _w("stranger", "stranger", port=5560)]
     plan = sp.plan_chain("prithvi-private", pool, num_layers=32, hidden_size=4096,
@@ -101,11 +101,11 @@ def test_default_deny_refuses_to_serve_when_no_one_eligible():
 
 
 def test_worker_endpoint_flows_into_yaml():
-    pool = [_w("prithvi-self", "self", addr="10.42.0.1", port=5540)]
+    pool = [_w("prithvi-self", "self", addr="192.0.2.2", port=5540)]
     plan = sp.plan_chain("prithvi-private", pool, num_layers=16, hidden_size=4096,
                          min_tier_fn=MT, rank=RANK)
     w = plan.chain["workers"][0]
-    assert w["address"] == "10.42.0.1" and w["port"] == 5540
+    assert w["address"] == "192.0.2.2" and w["port"] == 5540
 
 
 def test_public_keys_are_paid_only_additive_output():
@@ -145,7 +145,7 @@ def test_standings_from_roster():
                     "tier": "self", "tenant": "home", "coord": "127.0.0.1:5540",
                     "peer_spki_hash": "a" * 64},
         "pk-strange": {"pubkey": "pk-strange", "name": "opB-gpu", "operator": "opB",
-                       "tier": "stranger", "tenant": "opB", "coord": "10.50.0.9:5540"},
+                       "tier": "stranger", "tenant": "opB", "coord": "192.0.2.10:5540"},
         "pk-consumer": {"pubkey": "pk-consumer", "name": "laptop", "operator": "opB",
                         "tier": "trusted", "tenant": "opB", "coord": "-", "role": "consumer"},
     }
@@ -155,7 +155,7 @@ def test_standings_from_roster():
     assert by["prithvi-self"].capabilities == {
         "address": "127.0.0.1", "port": 5540,
         "peer_spki_hash": "a" * 64}
-    assert by["opB-gpu"].capabilities["address"] == "10.50.0.9"
+    assert by["opB-gpu"].capabilities["address"] == "192.0.2.10"
     assert "laptop" not in by
     # firewall still applies end-to-end through the roster bridge
     plan = sp.plan_chain("prithvi-private", standings, num_layers=16, hidden_size=4096,

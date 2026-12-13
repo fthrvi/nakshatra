@@ -149,11 +149,11 @@ def test_remote_package_without_operator_pin_refuses_before_launch():
 def test_skips_remote_slots():
     # a remote slot is probed (part of the chain) but NOT launched locally
     workers = [{"id": "a", "address": "127.0.0.1", "port": 5560, "layer_range": [0, 16], "mode": "first"},
-               {"id": "r", "address": "10.50.0.9", "port": 5560, "layer_range": [16, 32], "mode": "last"}]
+               {"id": "r", "address": "192.0.2.10", "port": 5560, "layer_range": [16, 32], "mode": "last"}]
     c, launched = _controller(workers)
     c.start()
     assert [p.w["id"] for p in launched] == ["a"], "only the local slot should launch"
-    assert ("10.50.0.9", 5560) in c._probes
+    assert ("192.0.2.10", 5560) in c._probes
 
 
 def test_skips_already_serving_ports():

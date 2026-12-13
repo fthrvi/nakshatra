@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# build-ijru-cuda.sh — build the patched `llama-nakshatra-worker` daemon on a
-# fresh Linux x86-64 + NVIDIA box (operator-B "ijru"), for the cross-box serve
-# proof (see deploy/crossbox-ijru.md). RUN ON ijru, from inside its nakshatra
-# checkout: `bash deploy/build-ijru-cuda.sh`.
+# build-worker-c-cuda.sh — build the patched `llama-nakshatra-worker` daemon on a
+# fresh Linux x86-64 + NVIDIA box (operator-B "worker-c"), for the cross-box serve
+# proof (see deploy/crossbox-worker-c.md). RUN ON worker-c, from inside its nakshatra
+# checkout: `bash deploy/build-worker-c-cuda.sh`.
 #
 # What it does (idempotent — safe to re-run):
 #   1. Clone llama.cpp + pin to c46583b (tag b8445) — the EXACT base the
@@ -16,7 +16,7 @@
 #   5. Print the binary path + --version.
 #
 # The partial-load patches are backend-agnostic — the ONLY difference from the
-# hub's ROCm build is the GGML_CUDA configure flag. Prereqs on ijru: git, cmake
+# hub's ROCm build is the GGML_CUDA configure flag. Prereqs on worker-c: git, cmake
 # (>=3.24 for CUDA_ARCHITECTURES=native), a C++17 toolchain, and the CUDA
 # toolkit (nvcc). `nvcc --version` must work before running this.
 set -euo pipefail
@@ -81,5 +81,5 @@ BIN="$LLAMA/build/bin/llama-nakshatra-worker"
 echo "── built: $BIN ──"
 "$BIN" --version
 echo
-echo "✅ daemon built. Use it as --daemon-bin in the worker.py launch (deploy/crossbox-ijru.md §D)."
+echo "✅ daemon built. Use it as --daemon-bin in the worker.py launch (deploy/crossbox-worker-c.md §D)."
 echo "   On a NVIDIA box, run the worker with GPU offload: --n-gpu-layers 99 (not 0)."

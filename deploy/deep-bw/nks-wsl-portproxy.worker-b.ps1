@@ -1,4 +1,4 @@
-$listen="10.42.0.7"; $ports=@(5562)
+$listen="<mesh-addr>"; $ports=@(5562)
 $ip=((wsl -e bash -c "hostname -I") | Out-String).Trim().Split(" ")[0]
 if (-not $ip) { exit 1 }
 foreach ($p in $ports) {

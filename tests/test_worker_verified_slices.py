@@ -254,13 +254,13 @@ def test_remote_slice_accepts_trusted_overlay_http_for_files_query(
     )
 
     worker.fetch_sub_gguf_from_peer(
-        "http://10.42.0.9:7777", "model", 0, 1,
+        "http://192.0.2.10:7777", "model", 0, 1,
         str(tmp_path / "slice.gguf"),
         own_node_id=_NODE_ID, priv_key=_PRIV,
     )
 
     assert observed == [
-        ("http://10.42.0.9:7777/files?model=model", 10, None),
+        ("http://192.0.2.10:7777/files?model=model", 10, None),
     ]
 
 
@@ -280,7 +280,7 @@ def test_skip_sha256_local_file_requires_explicit_dev_mode(tmp_path):
 
 @pytest.mark.parametrize("source", [
     "https://models.example/package",
-    "http://10.0.0.8/package",
+    "http://192.0.2.9/package",
     r"\\server\share\package",
     "//server/share/package",
 ])

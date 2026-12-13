@@ -10,8 +10,8 @@ Proves the four properties sleep-mode must have:
 """
 import subprocess, struct, sys, threading, time, glob, re
 
-SLICE = sorted(glob.glob("/home/prithvi/.nakshatra/slices/*L0-16.gguf"))[0]
-BIN = "/home/prithvi/llama.cpp/build/bin/llama-nakshatra-worker"
+SLICE = sorted(glob.glob("~/.nakshatra/slices/*L0-16.gguf"))[0]
+BIN = "~/llama.cpp/build/bin/llama-nakshatra-worker"
 print("slice:", SLICE.split("/")[-1])
 
 

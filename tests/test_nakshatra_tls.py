@@ -245,11 +245,11 @@ def test_pin_error_str_for_spki_mismatch():
     that the worker's push_failed: emit consumes verbatim. If the
     format drifts, the v0.5 §9.5 error contract degrades to a less
     parseable shape."""
-    e = nt.PinError("spki_mismatch", address="mac3:5500",
+    e = nt.PinError("spki_mismatch", address="worker_g:5500",
                     expected="a" * 64, actual="b" * 64)
     s = str(e)
     assert "spki_mismatch" in s
-    assert "mac3:5500" in s
+    assert "worker_g:5500" in s
     # Hashes are abbreviated for log readability.
     assert "a" * 8 in s
     assert "b" * 8 in s

@@ -9,7 +9,7 @@ that identity.
 Configuration is read from the environment by :func:`load_config`:
 
   NKS_NODE_ID              stable node id (defaults to hostname)
-  NKS_PILLAR_URL           pillar base URL (default http://10.42.0.3:7777)
+  NKS_PILLAR_URL           pillar base URL (default http://<mesh-addr>:7777)
   NKS_NODE_ADDRESS         address advertised for this node
   NKS_OWNER_RESERVE_GB     free VRAM kept for the owner (default 0)
   NKS_GPU_BACKEND          cuda | rocm (auto-detected when unset)
@@ -86,7 +86,7 @@ def load_config(
         if name.strip()
     )
     return RegistrarConfig(
-        pillar_url=source.get("NKS_PILLAR_URL", "http://10.42.0.3:7777").rstrip("/"),
+        pillar_url=source.get("NKS_PILLAR_URL", "http://<mesh-addr>:7777").rstrip("/"),
         node_id=source.get("NKS_NODE_ID", "").strip() or hostname or socket.gethostname(),
         address=source.get("NKS_NODE_ADDRESS", "").strip(),
         reserve_gb=_nonnegative_float(source, "NKS_OWNER_RESERVE_GB", "0"),

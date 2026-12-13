@@ -1,7 +1,7 @@
-"""A chain must NOT start on a node whose Sthambha lease was refused (a mesh_compute GPU job holds it).
+"""A chain must NOT start on a node whose the inference runtime lease was refused (a mesh_compute GPU job holds it).
 
 Reviewer finding @cec2270: PillarLeaseClient.lease() retried a 409 three times, logged, returned None; begin()/warm() then started
-the chain anyway - two GPU workloads on one card is what hard-crashed blackwell on 2026-09-29. Only an EXPLICIT refusal (409 with
+the chain anyway - two GPU workloads on one card is what hard-crashed worker_a on 2026-09-29. Only an EXPLICIT refusal (409 with
 `node_conflicts`) fails closed; unreachable pillar / 5xx / plain 409 / no lease client stay fail-open.
 """
 import sys
@@ -11,7 +11,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import serve_lifecycle as sl  # noqa: E402
 
-CONFLICT = {"error": "node conflict", "node_conflicts": [{"node": "blackwell", "holder": "job:train-42"}]}
+CONFLICT = {"error": "node conflict", "node_conflicts": [{"node": "worker_a", "holder": "job:train-42"}]}
 
 
 class _Ctl(sl.ChainController):
@@ -83,7 +83,7 @@ def test_begin_refused_starts_nothing_and_raises_naming_the_holder():
         lc.begin()
         raise AssertionError("expected ChainRefused")
     except sl.ChainRefused as e:
-        assert "blackwell" in str(e) and "job:train-42" in str(e)
+        assert "worker_a" in str(e) and "job:train-42" in str(e)
     assert ctl.starts == 0 and ctl.stops == 0
     assert lc._active == 0 and lc._summoning is False
 
@@ -165,7 +165,7 @@ def test_renew_404_relases_and_recovers():
 
 
 def test_renew_410_expired_relases_and_recovers():
-    """Sthambha answers 410 Gone for an expired/released lease (2026-09-30) — that is a lost
+    """the inference runtime answers 410 Gone for an expired/released lease (2026-09-30) — that is a lost
     lease exactly like 404, so the client re-leases instead of holding a dead id."""
     c = _client([(200, {"lease_id": "L1"})])
     c.lease()

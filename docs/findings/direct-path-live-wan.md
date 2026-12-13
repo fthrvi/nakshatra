@@ -1,7 +1,7 @@
 # direct-path, live over a real WAN — 170.9ms → 28.6ms (2026-08-01)
 
 The one item `direct-path.md` left open: *"Real WAN RTT, jitter, loss, MTU —
-loopback RTT is [not] a live-network question."* ijru moving to another site
+loopback RTT is [not] a live-network question."* worker-b moving to another site
 gave us two genuinely NAT'd peers on different residential networks, so this is
 that test.
 
@@ -10,9 +10,9 @@ that test.
 | leg | RTT |
 |---|---|
 | hub → VPS relay | 63.8 ms |
-| ijru → VPS relay | 116.7 ms |
+| worker-b → VPS relay | 116.7 ms |
 | **sum (predicted relay path)** | **180.5 ms** |
-| **hub → ijru over the overlay (actual)** | **180.9 ms** |
+| **hub → worker-b over the overlay (actual)** | **180.9 ms** |
 
 The prediction lands within **0.4 ms**, which settles what the overlay was doing:
 every packet between two boxes ~25 ms apart was doglegging through a VPS in
@@ -52,7 +52,7 @@ to 28.6 ms is a ~6× reduction in the dominant term.
 ## NOT done here, deliberately — needs an operator call
 
 Repointing the live WireGuard peer at the direct endpoint is the obvious payoff,
-and it is **not** a change to make unattended: ijru is now at another site, so a
+and it is **not** a change to make unattended: worker-b is now at another site, so a
 WG config that fails to come back strands a box nobody can walk over to. The
 punch proves the path exists and holds; adopting it for the tunnel is a separate,
 supervised change (endpoint + PersistentKeepalive, with a timed revert).
@@ -65,10 +65,10 @@ The "NOT done, needs an operator call" section above is closed. The change went 
 supervised, and the payoff is larger than the RTT ratio alone predicted.
 
 **It was NOT a repoint.** The `show` op (added to the scoped-sudo surface for
-exactly this) revealed that **ijru has no peer of its own**: all of
-`10.51.0.0/24` — ijru, the operator's MacBook, every roaming device — rides ONE
-peer, the Pi. And ijru's side has a single peer, the VPS relay, holding
-`10.42.0.0/24 10.51.0.0/24`. Repointing "the peer that carries ijru" would have
+exactly this) revealed that **worker-b has no peer of its own**: all of
+`192.0.2.10/24` — worker-b, the operator's MacBook, every roaming device — rides ONE
+peer, the Pi. And worker-b's side has a single peer, the VPS relay, holding
+`192.0.2.10/24 192.0.2.10/24`. Repointing "the peer that carries worker-b" would have
 moved the entire roaming plane; run over that plane from the MacBook, it would
 have cut the operator off mid-change.
 
@@ -76,13 +76,13 @@ The correct change is **additive** — one `/32` peer on each side:
 
 | box | peer added | allowed-ips | endpoint |
 |---|---|---|---|
-| ijru | hub | `10.42.0.1/32` | `98.60.180.64:51820` |
-| hub | ijru | `10.51.0.14/32` | `73.26.30.141:52301` |
+| worker-b | hub | `192.0.2.10/32` | `98.60.180.64:51820` |
+| hub | worker-b | `192.0.2.10/32` | `73.26.30.141:52301` |
 
 WireGuard resolves by longest prefix, so each `/32` takes exactly one address off
 the relay's broad route and **every other roaming client stays on the relay,
 untouched**. Both were applied live (`wg set`, never written to the `.conf`), with
-a timed self-removal armed on ijru *before* the change — a box at another site
+a timed self-removal armed on worker-b *before* the change — a box at another site
 must be able to heal itself.
 
 ### Result
@@ -103,6 +103,6 @@ than the average.
 
 The direct tunnel averages 74.5 ms against a 23 ms raw public path, spread 17–143
 ms with mdev 27. It is **not bimodal**, so this is not packets taking two routes —
-it is ijru's **wifi** at the new site. Wire it, or expect the average to move
+it is worker-b's **wifi** at the new site. Wire it, or expect the average to move
 around. The earlier 28.6 ms punch figure was a short burst at a quiet moment and
 should not be quoted as the steady state.

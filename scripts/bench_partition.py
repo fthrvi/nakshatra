@@ -60,7 +60,7 @@ import yaml
 # Cross-repo import: the planner lives in the sibling sthambha repo.
 for cand in (os.environ.get("STHAMBHA_HOME"),
              str(Path.home() / "sthambha"),
-             "/Users/bishwa/sthambha"):
+             "~/sthambha"):
     if cand and (Path(cand) / "sthambha" / "planner.py").exists():
         sys.path.insert(0, cand)
         break

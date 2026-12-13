@@ -124,7 +124,7 @@ function Install-VerifiedFile {
 
 function Stop-LocalSentinels {
     # A running sentinel holds owner-sentinel.ps1 open, so the replace below fails with
-    # "being used by another process" (measured on blackwell). Stop every sentinel started from
+    # "being used by another process" (measured on worker-b). Stop every sentinel started from
     # THIS install directory: our own child, and orphans a previous launcher left behind.
     try {
         Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" |

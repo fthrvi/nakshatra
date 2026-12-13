@@ -91,7 +91,7 @@ class ChainRefused(RuntimeError):
     """A node declined to start its worker (its launch command exited non-zero and the worker is `launch_must_succeed`).
     The lifecycle fails the request at once and returns anything already started, instead of waiting out the start timeout.
     Also raised, BEFORE anything is started, when Sthambha refuses the chain's lease because a node is held by another workload
-    (a mesh_compute GPU job): two GPU workloads on one card is what hard-crashed blackwell on 2026-09-29."""
+    (a mesh_compute GPU job): two GPU workloads on one card is what hard-crashed worker-b on 2026-09-29."""
 
 
 @dataclass
@@ -117,7 +117,7 @@ class RemoteWorker:
 def _grpc_info_ok(host: str, port: int, timeout: float = 3.0) -> bool:
     """True iff a real gRPC worker is SERVING and READY at host:port: its Info() answers. Nothing weaker counts.
 
-    A TCP accept is not readiness (blackwell's Windows portproxy accepts on 10.42.0.7:5562 whether or not the WSL worker behind it
+    A TCP accept is not readiness (worker-b's Windows portproxy accepts on <mesh-addr>:5562 whether or not the WSL worker behind it
     exists). A completed TLS handshake is not readiness either: a worker binds its port BEFORE it registers with the pillar and
     fills its peer-key cache, so the first authenticated request died while the handshake had long succeeded. The worker withholds
     Info (UNAVAILABLE, "worker starting: <why>") until it can actually authenticate callers, so only a real answer proves it:

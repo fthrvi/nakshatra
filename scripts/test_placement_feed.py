@@ -44,20 +44,20 @@ def test_faster_node_higher_capacity():
 # ── make_node / build_nodes ──────────────────────────────────────────────────────────
 
 def test_make_node_populates_capacity():
-    n = pf.make_node("ijru", vram_gb=12.0, recent_rpc_ms=40.0, layers_served=8)
+    n = pf.make_node("worker_b", vram_gb=12.0, recent_rpc_ms=40.0, layers_served=8)
     assert isinstance(n, placement.Node)
-    assert n.name == "ijru" and n.vram_gb == 12.0
+    assert n.name == "worker_b" and n.vram_gb == 12.0
     assert n.tok_per_s == 200.0
 
 
 def test_build_nodes_from_telemetry():
     telem = {
         "hub":  {"vram_gb": 16.0, "recent_rpc_ms": 25.0, "layers_served": 16},
-        "ijru": {"vram_gb": 12.0, "recent_rpc_ms": 50.0, "layers_served": 16},
+        "worker_b": {"vram_gb": 12.0, "recent_rpc_ms": 50.0, "layers_served": 16},
         "new":  {"vram_gb": 24.0},  # freshly joined: no rpc data
     }
     nodes = {n.name: n for n in pf.build_nodes(telem)}
-    assert nodes["hub"].tok_per_s > nodes["ijru"].tok_per_s     # hub faster
+    assert nodes["hub"].tok_per_s > nodes["worker_b"].tok_per_s     # hub faster
     assert nodes["new"].tok_per_s == 0.0                        # defers to VRAM
     assert nodes["new"].vram_gb == 24.0
 
@@ -89,7 +89,7 @@ def test_peer_vram_falls_back_to_physical():
 
 
 def test_peer_layers_for_model():
-    peer = {"node_id": "ijru", "layer_offerings": [
+    peer = {"node_id": "worker_b", "layer_offerings": [
         {"model_id": "m1", "layer_start": 0, "layer_end": 8},
         {"model_id": "m1", "layer_start": 8, "layer_end": 16},
         {"model_id": "other", "layer_start": 0, "layer_end": 4}]}
@@ -103,14 +103,14 @@ def test_telemetry_from_peers():
         {"node_id": "hub", "recent_rpc_ms": 25.0,
          "budget": {"vram_offered_gb": 14.0},
          "layer_offerings": [{"model_id": "m1", "layer_start": 0, "layer_end": 16}]},
-        {"name": "ijru", "recent_rpc_ms": 50.0,
+        {"name": "worker_b", "recent_rpc_ms": 50.0,
          "hardware": {"gpus": [{"vram_total_gb": 12.0}]},
          "layer_offerings": [{"model_id": "m1", "layer_start": 0, "layer_end": 16}]},
     ]
     telem = pf.telemetry_from_peers(peers, model_id="m1")
     assert telem["hub"]["vram_gb"] == 14.0
     assert telem["hub"]["layers_served"] == 16
-    assert telem["ijru"]["vram_gb"] == 12.0
+    assert telem["worker_b"]["vram_gb"] == 12.0
 
 
 # ── end-to-end: the planner consumes the bridged data ────────────────────────────────
@@ -120,10 +120,10 @@ def test_planner_uses_measured_capacity_for_split():
     MORE layers than the slow one — proving measured capacity (not VRAM) drove it.
     Both nodes have equal VRAM so ONLY tok_per_s can break the tie."""
     peers = [
-        {"node_id": "fast", "recent_rpc_ms": 20.0, "coord": "10.0.0.1:5540",
+        {"node_id": "fast", "recent_rpc_ms": 20.0, "coord": "192.0.2.2:5540",
          "budget": {"vram_offered_gb": 6.0},
          "layer_offerings": [{"model_id": "m", "layer_start": 0, "layer_end": 16}]},
-        {"node_id": "slow", "recent_rpc_ms": 80.0, "coord": "10.0.0.2:5540",
+        {"node_id": "slow", "recent_rpc_ms": 80.0, "coord": "192.0.2.3:5540",
          "budget": {"vram_offered_gb": 6.0},
          "layer_offerings": [{"model_id": "m", "layer_start": 0, "layer_end": 16}]},
     ]
@@ -148,10 +148,10 @@ def test_planner_routes_whole_when_one_node_fits():
     """A node that fits the whole model → route-don't-split (0 wire crossings),
     and the FASTER fitting node wins."""
     peers = [
-        {"node_id": "big-fast", "recent_rpc_ms": 20.0, "coord": "10.0.0.1:5540",
+        {"node_id": "big-fast", "recent_rpc_ms": 20.0, "coord": "192.0.2.2:5540",
          "budget": {"vram_offered_gb": 24.0},
          "layer_offerings": [{"model_id": "m", "layer_start": 0, "layer_end": 16}]},
-        {"node_id": "big-slow", "recent_rpc_ms": 90.0, "coord": "10.0.0.2:5540",
+        {"node_id": "big-slow", "recent_rpc_ms": 90.0, "coord": "192.0.2.3:5540",
          "budget": {"vram_offered_gb": 24.0},
          "layer_offerings": [{"model_id": "m", "layer_start": 0, "layer_end": 16}]},
     ]
@@ -168,7 +168,7 @@ def test_planner_routes_whole_when_one_node_fits():
 
 class _W:
     """Minimal fake WorkerStanding: node_id + capabilities (what serve_planner reads)."""
-    def __init__(self, node_id, addr="10.0.0.1", port=5540):
+    def __init__(self, node_id, addr="192.0.2.2", port=5540):
         self.node_id = node_id
         self.capabilities = {"address": addr, "port": port}
 
@@ -295,8 +295,8 @@ def test_serve_chain_smart_placement_routes_whole(tmp_path):
         def slice_for(self, w, s, e, m): return f"/s/{m}-{s}-{e}.gguf"
 
     roster = lambda: {
-        "k1": {"name": "fast", "tier": "self", "coord": "10.0.0.1:5540"},
-        "k2": {"name": "slow", "tier": "self", "coord": "10.0.0.2:5540"}}
+        "k1": {"name": "fast", "tier": "self", "coord": "192.0.2.2:5540"},
+        "k2": {"name": "slow", "tier": "self", "coord": "192.0.2.3:5540"}}
     peers = [
         {"node_id": "fast", "recent_rpc_ms": 20.0, "budget": {"vram_offered_gb": 24.0},
          "layer_offerings": [{"model_id": "m", "layer_start": 0, "layer_end": 16}]},
@@ -368,8 +368,8 @@ def test_make_place_fn_high_threshold_allows_wan_split():
     """A big model that fits NO single node MUST split. With the default 5ms cluster threshold,
     a 170ms (WAN) pair can't cluster → None (engine refuses). Raising cluster_threshold_ms above
     the RTT lets the INTENTIONAL WAN split form — the big-model-cross-box case (e.g. qwen3-30b on
-    hub+ijru)."""
-    hub, peer = _W("hub", "10.0.0.1", 1), _W("peer", "10.0.0.2", 2)
+    hub+worker_b)."""
+    hub, peer = _W("hub", "192.0.2.2", 1), _W("peer", "192.0.2.3", 2)
     telem = {"hub": {"vram_gb": 6.0, "recent_rpc_ms": 20.0, "layers_served": 16},
              "peer": {"vram_gb": 6.0, "recent_rpc_ms": 80.0, "layers_served": 16}}
     tof = lambda w: telem[w.node_id]
@@ -387,7 +387,7 @@ if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-q"]))
 
 
-# ── conscious-VRAM reservation (Prithvi's pinned slice must never be pooled) ──────────
+# ── conscious-VRAM reservation (the agent harness's pinned slice must never be pooled) ──────────
 def _clear_reserve_env(mp):
     for k in ("NKS_VRAM_RESERVE_GB", "NKS_CONSCIOUS_NODE", "NKS_CONSCIOUS_RESERVE_GB"):
         mp.delenv(k, raising=False)
@@ -404,16 +404,16 @@ def test_reserve_single_node_env(monkeypatch):
     monkeypatch.setenv("NKS_CONSCIOUS_NODE", "hub")
     monkeypatch.setenv("NKS_CONSCIOUS_RESERVE_GB", "11")
     hub = pf.make_node("hub", vram_gb=16.0)
-    ijru = pf.make_node("ijru", vram_gb=12.0)
+    worker_b = pf.make_node("worker_b", vram_gb=12.0)
     assert hub.vram_gb == 5.0      # 16 - 11 reserved for the pinned conscious model
-    assert ijru.vram_gb == 12.0    # other nodes untouched
+    assert worker_b.vram_gb == 12.0    # other nodes untouched
 
 
 def test_reserve_json_map(monkeypatch):
     _clear_reserve_env(monkeypatch)
-    monkeypatch.setenv("NKS_VRAM_RESERVE_GB", '{"hub": 10.5, "ijru": 1.0}')
+    monkeypatch.setenv("NKS_VRAM_RESERVE_GB", '{"hub": 10.5, "worker_b": 1.0}')
     assert pf.make_node("hub", vram_gb=16.0).vram_gb == 5.5
-    assert pf.make_node("ijru", vram_gb=12.0).vram_gb == 11.0
+    assert pf.make_node("worker_b", vram_gb=12.0).vram_gb == 11.0
 
 
 def test_reserve_never_negative(monkeypatch):
@@ -427,5 +427,5 @@ def test_reserve_flows_through_build_nodes(monkeypatch):
     _clear_reserve_env(monkeypatch)
     monkeypatch.setenv("NKS_CONSCIOUS_NODE", "hub")
     monkeypatch.setenv("NKS_CONSCIOUS_RESERVE_GB", "11")
-    nodes = {n.name: n for n in pf.build_nodes({"hub": {"vram_gb": 16.0}, "ijru": {"vram_gb": 12.0}})}
-    assert nodes["hub"].vram_gb == 5.0 and nodes["ijru"].vram_gb == 12.0
+    nodes = {n.name: n for n in pf.build_nodes({"hub": {"vram_gb": 16.0}, "worker_b": {"vram_gb": 12.0}})}
+    assert nodes["hub"].vram_gb == 5.0 and nodes["worker_b"].vram_gb == 12.0

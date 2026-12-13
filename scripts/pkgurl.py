@@ -44,14 +44,14 @@ def check_package_url(url: str, *, allow_hosts: list[str] | None = None) -> tupl
                 return (False, "IP address is in a private or reserved range")
             
             # Additional checks for specific ranges
-            # IPv4 private ranges: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16
+            # IPv4 private ranges: 10.0.0.0/8, 172.16.0.0/12, <lan-addr>/16
             if isinstance(ip, ipaddress.IPv4Address):
                 if ip in ipaddress.ip_network("10.0.0.0/8"):
                     return (False, "IP address is in private range 10.0.0.0/8")
                 if ip in ipaddress.ip_network("172.16.0.0/12"):
                     return (False, "IP address is in private range 172.16.0.0/12")
-                if ip in ipaddress.ip_network("192.168.0.0/16"):
-                    return (False, "IP address is in private range 192.168.0.0/16")
+                if ip in ipaddress.ip_network("<lan-addr>/16"):
+                    return (False, "IP address is in private range <lan-addr>/16")
                 if ip in ipaddress.ip_network("127.0.0.0/8"):
                     return (False, "IP address is in loopback range 127.0.0.0/8")
                 if ip in ipaddress.ip_network("169.254.0.0/16"):

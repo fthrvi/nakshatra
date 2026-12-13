@@ -73,7 +73,7 @@ def main() -> None:
     ap.add_argument("--kv-elem-bytes", type=int, default=2, help="2=f16 (default), 4=f32")
     ap.add_argument("--from-end", action="store_true",
                      help="size a TAIL slice [n_layer-L, n_layer) instead of a HEAD "
-                          "slice [0, L) — e.g. sizing the ijru/last-worker side")
+                          "slice [0, L) — e.g. sizing the worker-c/last-worker side")
     args = ap.parse_args()
 
     r = GGUFReader(str(args.src))

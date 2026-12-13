@@ -1,17 +1,17 @@
-# ijru CUDA rebuild — attempt log, what's proven, what's blocked (2026-07-29 night)
+# worker-b CUDA rebuild — attempt log, what's proven, what's blocked (2026-07-29 night)
 
-Triggered by the rebalance bench finding: ijru's `llama-nakshatra-worker` was built
-`GGML_CUDA=OFF`, so every "hub Vulkan / ijru CUDA" chain bench in this project's history
-actually ran ijru's stage on **CPU** (127–140 ms/step). Rebuilding it with CUDA was ranked
+Triggered by the rebalance bench finding: worker-b's `llama-nakshatra-worker` was built
+`GGML_CUDA=OFF`, so every "hub Vulkan / worker-b CUDA" chain bench in this project's history
+actually ran worker-b's stage on **CPU** (127–140 ms/step). Rebuilding it with CUDA was ranked
 the #1 speed action. This is the honest result of that attempt.
 
 ## PROVEN (good news)
 
-1. **ijru's CUDA toolchain works.** CUDA 12.4 (`/usr/bin/nvcc`), driver 595.71.05,
+1. **worker-b's CUDA toolchain works.** CUDA 12.4 (`/usr/bin/nvcc`), driver 595.71.05,
    RTX 3060 compute capability 8.6, 11908 MiB. `cmake` available via pip
    (`~/.local/bin`, add to PATH — it is NOT in the system path).
 2. **The host-compiler pin is mandatory and is the likely reason CUDA was off in the
-   first place.** ijru's default `gcc` is 15.2, which CUDA 12.4 refuses. `gcc-13`/`g++-13`
+   first place.** worker-b's default `gcc` is 15.2, which CUDA 12.4 refuses. `gcc-13`/`g++-13`
    are installed; configure with
    `-DCMAKE_C_COMPILER=gcc-13 -DCMAKE_CXX_COMPILER=g++-13 -DCMAKE_CUDA_HOST_COMPILER=/usr/bin/g++-13`
    and the CUDA kernels compile clean (`-- Including CUDA backend`, `CMAKE_CUDA_ARCHITECTURES=86`).
@@ -55,17 +55,17 @@ worker_daemon.cpp ~:356). Next probes, in order:
    (or linking the backend) before model load; if it is populated, the partial-slice load path
    is choosing a CPU buffer type regardless of `n_gpu_layers`.
 
-**Prize for closing this:** ijru's stage is currently 127–140 ms/step on CPU. On the 3060 it
+**Prize for closing this:** worker-b's stage is currently 127–140 ms/step on CPU. On the 3060 it
 should fall several-fold; the Q3 chain is 4.94 tok/s today and >10 tok/s is plausible.
 Re-bench with `~/.nakshatra/qwen3-30b-q3-chain-v2.yaml` (ports 5562/5572) against the receipts
 in `~/.nakshatra/receipt-rebalance.json` for an apples-to-apples number.
 
 ## Artifacts / state left behind
 
-- `~/llama.cpp/build-cuda-static/` on ijru — working static CUDA tree (llama-bench + worker).
+- `~/llama.cpp/build-cuda-static/` on worker-b — working static CUDA tree (llama-bench + worker).
 - `~/llama.cpp/build-cuda/` — the shared attempt that silently lost CUDA (keep as evidence or delete).
 - `~/.nakshatra/llama-nakshatra-worker.cpu-backup` + `CMakeCache.cpu-backup.txt` — the original
   CPU binary and its config, so the live chain can always be restored.
 - The original `~/llama.cpp/build/` (CPU) is **untouched**; the live serving path is unchanged.
-- No stray processes: all bench workers killed on both boxes; ijru VRAM back to 429 MiB idle;
+- No stray processes: all bench workers killed on both boxes; worker-b VRAM back to 429 MiB idle;
   the `eagle` conda env was never touched.

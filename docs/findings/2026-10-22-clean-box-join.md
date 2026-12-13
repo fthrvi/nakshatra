@@ -28,21 +28,21 @@ non-root `joiner` account owned the node. The image entrypoint installed the thr
 routes before executing systemd as PID 1:
 
 ```sh
-ip route add unreachable 10.0.0.0/8
-ip route add unreachable 172.16.0.0/12
-ip route add unreachable 192.168.0.0/16
+ip route add unreachable <private-ipv4-range>
+ip route add unreachable <private-ipv4-range>
+ip route add unreachable <private-ipv4-range>
 exec /sbin/init
 ```
 
-The connected Docker `172.17.0.0/16` route is more specific than the `172.16.0.0/12` rejection, so
+The connected Docker `192.0.2.20/16` route is more specific than the `<private-ipv4-range>` rejection, so
 the Docker gateway remained reachable. The effective routes were:
 
 ```text
-default via 172.17.0.1 dev eth0
-unreachable 10.0.0.0/8
-unreachable 172.16.0.0/12
-172.17.0.0/16 dev eth0 proto kernel scope link src 172.17.0.6
-unreachable 192.168.0.0/16
+default via 192.0.2.20 dev eth0
+unreachable <private-ipv4-range>
+unreachable <private-ipv4-range>
+192.0.2.20/16 dev eth0 proto kernel scope link src 192.0.2.20
+unreachable <private-ipv4-range>
 ```
 
 The first systemd launch without full container privileges exited before the test began. It minted
@@ -53,7 +53,7 @@ required container privileges, `--cap-add NET_ADMIN`, and a cgroup mount. PID 1 
 The required isolation proof passed:
 
 ```sh
-curl -m5 -fsS -o /dev/null -w 'HTTP=%{http_code}\n' http://10.42.0.1:8960/
+curl -m5 -fsS -o /dev/null -w 'HTTP=%{http_code}\n' http://192.0.2.10:8960/
 # curl: (7) Failed to connect ...
 # HTTP=000
 # rc=7 elapsed_ms=4
@@ -73,7 +73,7 @@ cat ~/.nakshatra/net/release-url
 # http://45.63.109.137:8960
 ```
 
-The baseline hub contacts were `bro` and `testbox`; there was no `cleanbox` contact. I ran the
+The baseline hub contacts were `worker-c` and `testbox`; there was no `cleanbox` contact. I ran the
 documented command exactly:
 
 ```sh
@@ -123,7 +123,7 @@ creation.
 This is an ordering bug between the installer and join setup:
 
 - `release/install.py:749-765` writes an opt-in unit only if its signed `requires` path already
-  exists. On first install, `~/.sthambha/signer/person.pub` and `~/.nakshatra/net/agent` do not yet
+  exists. On first install, `~/.<adjacent-project-path>` and `~/.nakshatra/net/agent` do not yet
   exist, so `nak-signer.service` and `nak-net.service` are deliberately skipped.
 - `scripts/network/join_setup.py:450-502` creates those identity files after the release install.
 - `scripts/network/join_setup.py:505-517` then runs `systemctl --user daemon-reload`, enables the
@@ -224,7 +224,7 @@ Running the directly named join files that do not depend on that environment pas
 ```
 
 An additional combined join/grant run produced 150 passes and 93 failures. Every reported failure
-was caused by `tests/test_nakd.py` loading the older `~/sthambha-signer`, which lacks
+was caused by `tests/test_nakd.py` loading the older `<adjacent-project-path>`, which lacks
 `validate_agent_name` and the sliding-lease argument. The isolated installed-release grant check
 above covered the two exact doc commands despite that test-path skew. `git diff --check` passed.
 
@@ -235,7 +235,7 @@ After stopping and removing the disposable container:
 
 ```text
 HUB_CONTACTS_AFTER_CLEANUP
-bro              active    online via direct ...
+worker-c              active    online via direct ...
 testbox          active    offline ...
 
 CONTAINER_LOOKUP
@@ -287,17 +287,17 @@ The effective routes retained Docker's more-specific connected gateway route whi
 three private aggregates:
 
 ```text
-default via 172.17.0.1 dev eth0
-unreachable 10.0.0.0/8
-unreachable 172.16.0.0/12
-172.17.0.0/16 dev eth0 proto kernel scope link src 172.17.0.6
-unreachable 192.168.0.0/16
+default via 192.0.2.20 dev eth0
+unreachable <private-ipv4-range>
+unreachable <private-ipv4-range>
+192.0.2.20/16 dev eth0 proto kernel scope link src 192.0.2.20
+unreachable <private-ipv4-range>
 ```
 
 The required probes behaved differently:
 
 ```text
-http://10.42.0.1:8960/                         HTTP=000  rc=7  elapsed_ms=46
+http://192.0.2.10:8960/                         HTTP=000  rc=7  elapsed_ms=46
 http://45.63.109.137:8960/canary/latest.json  HTTP=200  rc=0  elapsed_ms=153
 ```
 
@@ -336,7 +336,7 @@ setting up this node:
   · agent: 'agent' may nak.msg, nak.task.claim under a 365-day charter;
     active while used and lapses after 30 idle days
   · services: nak-signer + nak-net running (they start again after a reboot)
-connection request: request sent. Your friend appears here as 'Biswa'.
+connection request: request sent. Your friend appears here as 'the operator'.
 ```
 
 Both unit files existed, both were `enabled`, and both were `active`. This closes the original
@@ -347,15 +347,15 @@ first-install blocker.
 `nak requests` showed the new request in 45 ms beside the unrelated old request named `friend`. I
 identified the new request by the fresh person's ID, accepted only it with
 `nak accept <id> --as cleanbox`, and left the old request untouched. The hub showed `cleanbox`
-active; the container showed `Biswa` active and online via the relay.
+active; the container showed `the operator` active and online via the relay.
 
 Each side then sent one message and read it from the other side's inbox:
 
 ```text
 hub:       queued <message-id> to cleanbox
-cleanbox:  queued <message-id> to Biswa
+cleanbox:  queued <message-id> to the operator
 hub inbox:       cleanbox: hello from cleanbox on rerun 2026-10-23
-cleanbox inbox:  Biswa: hello from hub on clean-box rerun 2026-10-23
+cleanbox inbox:  the operator: hello from hub on clean-box rerun 2026-10-23
 ```
 
 ### 4. MCP proof
@@ -388,7 +388,7 @@ caps.
 
 After `docker restart nak-cleanbox-20261023`, the system reached `running`, the `joiner` user manager
 was active, and both `nak-signer` and `nak-net` were active in 1.541 seconds. The private-route cuts
-were still present. `nak contacts` still showed `Biswa` active and online via relay. A fresh
+were still present. `nak contacts` still showed `the operator` active and online via relay. A fresh
 post-restart message from the container appeared in the hub inbox in 689 ms.
 
 ### Remaining documentation divergence
@@ -405,7 +405,7 @@ doc-only rerun.
 The hub contact was removed first. The final hub contact list contained only:
 
 ```text
-bro              active    online via direct ...
+worker-c              active    online via direct ...
 testbox          active    offline ...
 ```
 
@@ -422,14 +422,14 @@ unreachable (mesh HTTP 000, public canary HTTP 200), new identity (person `484f4
 
 | Step | Result |
 |---|---|
-| Biswa: `nak address on --days 1 --name Biswa` (person act, his terminal) | Pass: printed the `nka1.` line + sha-pinned install line for 0.15.24 |
-| Stranger pastes the line | Pass: installed 0.15.24, made keys, `nak-signer`/`nak-net` up, "your request was sent; nothing is shared until Biswa accepts" — 7.4 s |
+| the operator: `nak address on --days 1 --name the operator` (person act, his terminal) | Pass: printed the `nka1.` line + sha-pinned install line for 0.15.24 |
+| Stranger pastes the line | Pass: installed 0.15.24, made keys, `nak-signer`/`nak-net` up, "your request was sent; nothing is shared until the operator accepts" — 7.4 s |
 | Hub `nak requests` | Pass: `045a6cd4  address  friend …` within seconds |
 | Non-interactive accept (what an agent would do) | Pass: refused, "a person must accept this one", request unchanged |
-| Biswa: `nak accept 045a6cd4 --as strangerbox` in a terminal, `y` | Pass |
+| the operator: `nak accept 045a6cd4 --as strangerbox` in a terminal, `y` | Pass |
 | Contacts + two-way messages | Pass: both sides `active`; both messages delivered within 4 s |
 | Stranger's `nak-mcp` tools/list | Pass on release 0.15.24: 18 tools, no accept tool (current source: 19) |
 | Container restart | Pass: contact still active, a new message delivered (the user manager was started by hand after the restart, as in the earlier run) |
-| Cleanup | `nak address off` (old line dead), `nak remove strangerbox`, container and image deleted; hub contacts back to bro, testbox, starter-test |
+| Cleanup | `nak address off` (old line dead), `nak remove strangerbox`, container and image deleted; hub contacts back to worker-c, testbox, starter-test |
 
 The address line is not reproduced here; it was retired at the end of the test.

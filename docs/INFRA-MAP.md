@@ -6,7 +6,7 @@ Status legend:  ✅ proven live · 🟢 built + tested · 🟡 staged / config-d
 ```
                          ╔════════════════════════════════════════════════════════╗
                          ║                A CLIENT WANTS TO GENERATE              ║
-                         ║         (Prithvi's mind, or `scripts/client.py`)       ║
+                         ║       (Prithvi (agent harness), or `scripts/client.py`) ║
                          ╚════════════════════════════════════════════════════════╝
                                                   │
         ┌─────────────────────────────────────────┼─────────────────────────────────────────┐
@@ -69,7 +69,7 @@ Status legend:  ✅ proven live · 🟢 built + tested · 🟡 staged / config-d
 | Admission | `identity_handshake.py` | 🟢 | 8 tests; ran live on Pillar + Vultr relays |
 | Drift gauge | `drift_gauge.py` | ✅ | cross-machine finding: same build → identical fingerprint |
 | Transport | relay / mux / secure_channel | ✅ proven | **§7 PASS**: two NAT'd machines, no shared VPN, byte-identical `' Paris'` over a public Vultr relay, encrypted |
-| Data plane | `worker.py` + wire v1 | ✅ proven | §10 single-box AND cross-machine (this box + Mac4) |
+| Data plane | `worker.py` + wire v1 | ✅ proven | §10 single-box AND cross-machine (this box + worker B) |
 | Recovery | activation_cache + drift_aware | ✅ proven | `ot_recovery.py` O(t) end-to-end, byte-identical |
 | Recovery | drift_class config/registry wiring | 🟢 | this session's polish; 4 regression tests |
 
@@ -100,12 +100,12 @@ discovery→tunnel auto-bringup, installable as systemd `--user` services:
 
 **Live status now:** `nakshatra-relay` + `nakshatra-meshd` active on this box; the
 node publishes a signature-valid listing with its real gauge drift-class
-(`prithvi-q8@gauge1:327418908285`). 24/7 across logout needs `sudo loginctl
+(`<agent-harness-drift-class>`). 24/7 across logout needs `sudo loginctl
 enable-linger $USER` (one-time).
 
 ## What is still NOT auto-running (smaller, honest gaps)
 
-> **Updated 2026-10-03 (checked on the machines):** a standing PUBLIC rendezvous relay runs on the VPS (`45.63.109.137:51820`, `nakshatra-rendezvous`), as do the admission junction (:9778) and the libp2p hole-punch relay (`nakshatra-sidecar-relay`, :29700 + QUIC). Hole-punching code exists twice — libp2p DCUtR (LIVE via the sidecar) and native `mesh/direct_path.py` (BUILT, not called) — so the ⬜ below is **wiring, not building** (unification U3). Current list: [`COMPONENTS.md`](COMPONENTS.md).
+> **Updated 2026-10-03 (checked on the machines):** a standing PUBLIC rendezvous relay runs on the VPS (`192.0.2.50:51820`, `nakshatra-rendezvous`), as do the admission junction (:9778) and the libp2p hole-punch relay (`nakshatra-sidecar-relay`, :29700 + QUIC). Hole-punching code exists twice — libp2p DCUtR (LIVE via the sidecar) and native `mesh/direct_path.py` (BUILT, not called) — so the ⬜ below is **wiring, not building** (unification U3). Current list: [`COMPONENTS.md`](COMPONENTS.md).
 
 - 🟡 **Discovery substrate is FileRelay** (a shared/local directory of signed
   listings) by default — zero-dep and always-on, but local. `meshd --nostr-relay

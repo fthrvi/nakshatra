@@ -5,7 +5,7 @@ Covers the falsifiable checks from the sprint plan Phase E:
 
   * Snapshot shape: every per-link entry carries exactly the
     pillar-recognised counter names from schema §9, byte-identical
-    to ``sthambha/core.py:LinkStatsSnapshot``
+    to ``<adjacent-project-path>``
   * Counter values pulled from each registered FabricLink's ``.counters``
   * Private debug counters (recv_dropped_magic etc.) NOT in the snapshot
   * RTT fields default to 0 (Phase F wiring) — not omitted
@@ -36,7 +36,7 @@ from fabric import link_stats as ls  # noqa: E402
 
 PRIV = b"\x07" * 32                        # any 32 bytes
 PILLAR = "http://pillar:7777"
-SELF_ID = "worker-a"
+SELF_ID = "worker_a"
 
 
 # ── helpers ──────────────────────────────────────────────────────────
@@ -133,7 +133,7 @@ def test_snapshot_returns_none_when_no_links():
 
 def test_snapshot_includes_peer_id_and_plan_id():
     r = _reporter(plan_id="plan-XYZ")
-    r.register("worker-b", _FakeLink(sent_packets=5))
+    r.register("worker_b", _FakeLink(sent_packets=5))
     snap = r.snapshot()
     assert snap is not None
     assert snap["peer_id"] == SELF_ID
@@ -143,24 +143,24 @@ def test_snapshot_includes_peer_id_and_plan_id():
 def test_snapshot_omits_plan_id_when_empty():
     """Per pillar server.py:1636: plan_id is optional ("")."""
     r = _reporter(plan_id="")
-    r.register("worker-b", _FakeLink())
+    r.register("worker_b", _FakeLink())
     snap = r.snapshot()
     assert "plan_id" not in snap
 
 
 def test_snapshot_entry_carries_schema_counter_names_byte_exact():
     """The pillar's record_link_snapshots reads these exact keys
-    (sthambha/core.py:1899-1905). A drift here breaks the cross-repo
+    (<adjacent-project-path>). A drift here breaks the cross-repo
     wire contract on every push."""
     r = _reporter()
-    r.register("worker-b", _FakeLink(
+    r.register("worker_b", _FakeLink(
         sent_packets=10, sent_bytes=1024, recv_packets=8, recv_bytes=900,
         recv_auth_fails=1, recv_gaps=2, recv_dropped_alloc=0,
         recv_dropped_dtype=0,
     ))
     snap = r.snapshot()
     entry = snap["links"][0]
-    assert entry["other_peer_id"] == "worker-b"
+    assert entry["other_peer_id"] == "worker_b"
     # Every schema field is present, every value matches what the
     # link's counter dict held.
     for name in ls.SCHEMA_COUNTER_NAMES:
@@ -178,7 +178,7 @@ def test_snapshot_rtt_defaults_to_zero():
     applicable' rather than a missing field that triggers a parse
     fallback."""
     r = _reporter()
-    r.register("worker-b", _FakeLink())
+    r.register("worker_b", _FakeLink())
     snap = r.snapshot()
     entry = snap["links"][0]
     assert entry["rtt_ns_p50"] == 0
@@ -195,7 +195,7 @@ def test_snapshot_excludes_private_counters():
     link.counters["recv_dropped_version"] = 7
     link.counters["recv_dropped_truncated"] = 3
     r = _reporter()
-    r.register("worker-b", link)
+    r.register("worker_b", link)
     entry = r.snapshot()["links"][0]
     assert "recv_dropped_magic" not in entry
     assert "recv_dropped_version" not in entry
@@ -216,7 +216,7 @@ def test_snapshot_multiple_links_sorted_by_peer_id():
 
 
 def test_snapshot_truncates_at_max_links_per_push():
-    """Pillar enforces 256 (sthambha/core.py:MAX_LINK_STATS_PER_PUSH);
+    """Pillar enforces 256 (<adjacent-project-path>);
     reporter caps at the same value rather than ship a payload that
     would 400. Sorted-stable truncation: same first-N every tick."""
     r = _reporter()
@@ -240,9 +240,9 @@ def test_unregister_is_idempotent():
     raise on an already-removed peer."""
     r = _reporter()
     r.unregister("never-registered")     # no exception
-    r.register("worker-b", _FakeLink())
-    r.unregister("worker-b")
-    r.unregister("worker-b")             # idempotent
+    r.register("worker_b", _FakeLink())
+    r.unregister("worker_b")
+    r.unregister("worker_b")             # idempotent
 
 
 def test_register_replaces_existing_link_for_same_peer():
@@ -251,15 +251,15 @@ def test_register_replaces_existing_link_for_same_peer():
     r = _reporter()
     old = _FakeLink(sent_packets=100)
     new = _FakeLink(sent_packets=0)
-    r.register("worker-b", old)
-    r.register("worker-b", new)
+    r.register("worker_b", old)
+    r.register("worker_b", new)
     snap = r.snapshot()
     assert snap["links"][0]["sent_packets"] == 0  # the new link
 
 
 def test_set_plan_id_updates_future_snapshots():
     r = _reporter(plan_id="old-plan")
-    r.register("worker-b", _FakeLink())
+    r.register("worker_b", _FakeLink())
     assert r.snapshot()["plan_id"] == "old-plan"
     r.set_plan_id("new-plan")
     assert r.snapshot()["plan_id"] == "new-plan"
@@ -283,7 +283,7 @@ def test_post_signs_with_worker_priv_key_and_owner_tier():
         return _mock_urlopen()
 
     r = _reporter()
-    r.register("worker-b", _FakeLink(sent_packets=42))
+    r.register("worker_b", _FakeLink(sent_packets=42))
     with patch.object(ls.auth, "open_pillar_url", side_effect=fake_urlopen):
         r._post(r.snapshot())
 
@@ -333,7 +333,7 @@ def test_loop_failure_soft_on_pillar_outage():
     NOT raise. Next tick is independent — the loop survives the
     outage and resumes pushing when the pillar recovers."""
     r = _reporter(interval_s=0.05)
-    r.register("worker-b", _FakeLink(sent_packets=1))
+    r.register("worker_b", _FakeLink(sent_packets=1))
 
     call_count = {"n": 0}
 

@@ -16,7 +16,7 @@ authorization moves money into a real internal escrow account, and the worker
 learns the authoritative scope only by claiming an opaque token online through
 the SPKI-pinned ledger front. There is no offline spend credential.
 
-## 1. Decisions (Biswa, 2026-10-15)
+## 1. Decisions (the operator, 2026-10-15)
 
 1. **Hold representation:** each hold is an internal ledger account named
    `__spend_hold__:<hold_id>`. Authorization transfers the maximum billable
@@ -61,7 +61,7 @@ the SPKI-pinned ledger front. There is no offline spend credential.
     allowed. `receipt_id` is a domain-separated hash over the receipt fields
     excluding `receipt_id` and the signature.
 11. **Authority boundary:** hub authority is acceptable on devnet only.
-    Mainnet requires a separate authority; its exact form is a later Biswa
+    Mainnet requires a separate authority; its exact form is a later the operator
     decision.
 12. **Session isolation:** the peer-safe ownership, idempotency, KV-residency,
     stream-lifetime, and truncate-capability fixes in section 7 ship with the
@@ -142,7 +142,7 @@ No Nakshatra node key signs spend authorization. Worker node keys still sign
 their own usage receipts, which is a bounded earning claim rather than power to
 create or enlarge a hold. On devnet the hub still operates the ledger database
 and front, so it is the economic authority in fact. Mainnet must move that
-authority to a distinct principal, multisig, or on-chain rule after Biswa's
+authority to a distinct principal, multisig, or on-chain rule after the operator's
 later decision; changing only a signing key would not remove database trust.
 
 ### 3.3 Peer versus paid origin
@@ -492,7 +492,7 @@ cross-principal state reuse, and no additional daemon mutation on rejection.
   verified key ID.
 - Consumer roles, reader projection, consumer `Forward` policy, and consumer
   tests do not become live before the atomic payment/isolation release.
-  Nakshatra `e28d831`, Sthambha `1fb1293`/`21eea35`, and consumer `/readers`
+  Nakshatra `e28d831`, the inference runtime `1fb1293`/`21eea35`, and consumer `/readers`
   distribution remain unshipped until that release passes its gate.
 - Put peer-only regressions in the existing KV/push suites, not in a
   consumer-caller test file. Replace literal role comparisons with constants.
@@ -770,7 +770,7 @@ The repo slices above must collectively cover these cases:
 - Token plaintext is never stored at rest: the ledger retains a digest for
   claims and may retain a short-lived encrypted authorize response solely for
   idempotent delivery. Its sealing key is not accepted as spend authority.
-- Devnet may use hub-operated authority. Mainnet remains blocked on Biswa's
+- Devnet may use hub-operated authority. Mainnet remains blocked on the operator's
   separate-authority decision.
 
 These defaults do not weaken existing holds when configuration changes. The

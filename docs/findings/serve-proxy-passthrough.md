@@ -37,7 +37,7 @@ Per-entry controls in `serve_models.yaml`:
 
 ## Proof
 
-Fixed gateway vs direct, real engine (ijru RTX 3060), 100 responses (50 cases x stream/non-stream): **100/100 identical
+Fixed gateway vs direct, real engine (worker-b RTX 3060), 100 responses (50 cases x stream/non-stream): **100/100 identical
 tool calls (name + parsed arguments), 100/100 identical `finish_reason`, `usage.prompt_tokens` present in 100/100**
 (the old gateway dropped usage on the streaming path). Growth workload through the gateway: `cached` tokens visible per
 turn (1024 -> 3144 -> 4248 -> 5288), TTFT tracks only new tokens. Raw results: `experiments/bakeoff-2026-09/`.

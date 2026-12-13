@@ -27,9 +27,9 @@ def test_same_sequence_same_fingerprint():
 def test_one_token_flip_changes_class():
     # the cross-machine case: agree on token 1, diverge at token 4
     prithvi = fingerprint_from_token_ids("m", [12366, 13, 578, 469, 3168])   # Eiffel
-    mac4 = fingerprint_from_token_ids("m", [12366, 13, 578, 6864, 315])      # capital
-    assert prithvi.fingerprint != mac4.fingerprint
-    assert not prithvi.same_class(mac4)
+    worker_h = fingerprint_from_token_ids("m", [12366, 13, 578, 6864, 315])      # capital
+    assert prithvi.fingerprint != worker_h.fingerprint
+    assert not prithvi.same_class(worker_h)
 
 
 def test_different_model_never_same_class():

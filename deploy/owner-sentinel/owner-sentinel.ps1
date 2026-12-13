@@ -115,7 +115,7 @@ function Test-ConfiguredProcess {
 function Test-OwnerGpuProcess {
     param([int]$ThresholdMiB, [string[]]$Ignore)
     # Windows' own per-process GPU counters. On consumer (WDDM) drivers nvidia-smi reports every
-    # process's memory as [N/A] (measured on blackwell, 2026-10-13), so it cannot be the signal.
+    # process's memory as [N/A] (measured on worker-b, 2026-10-13), so it cannot be the signal.
     # The WSL VM's worker shows up as vmwp/vmmem; dwm/csrss are the desktop's own baseline.
     $samples = (Get-Counter '\GPU Process Memory(*)\Dedicated Usage' -ErrorAction Stop).CounterSamples
     $perProcess = @{}
@@ -200,7 +200,7 @@ do {
     }
     if ($Once) { if ($succeeded) { exit 0 } else { exit 1 } }
     # Sleep only what is left of the interval: reading the GPU counters takes ~1 s, and a full
-    # sleep on top pushed heartbeats past the worker's stale band (measured on blackwell).
+    # sleep on top pushed heartbeats past the worker's stale band (measured on worker-b).
     $elapsed = ([DateTime]::UtcNow - $iterationStart).TotalMilliseconds
     Start-Sleep -Milliseconds ([Math]::Max(200, [int]($HeartbeatSeconds * 1000 - $elapsed)))
 } while ($true)

@@ -121,8 +121,8 @@ this test suite cannot exercise:
   this module already does). Two symmetric NATs facing each other is close
   to the worst case and is common on cellular/CGNAT links. **This needs a
   live two-site test** (e.g. hub ↔ an office laptop on a different ISP/NAT,
-  per `project_lab_mesh_site.md`'s mac4-lab precedent) to know which of
-  Biswa's actual node pairs land in this bucket.
+  per `project_lab_mesh_site.md`'s worker-h-lab precedent) to know which of
+  the operator's actual node pairs land in this bucket.
 - **CGNAT / double-NAT** (common on ISP "shared IPv4" plans and most LTE)
   compounds the above — even full-cone-behind-full-cone can behave like
   restricted or symmetric once a carrier-grade NAT is added in front of the
@@ -142,8 +142,8 @@ this test suite cannot exercise:
 
 **Bottom line:** the module is correct and safe to land (it can't do
 anything worse than a slower relay path — see §5), but "does it actually cut
-the 129ms dogleg on Biswa's real mesh" is an open empirical question that
-needs hub↔pi, hub↔elitedesk, or hub↔lab-site measurement, not more unit
+the 129ms dogleg on the operator's real mesh" is an open empirical question that
+needs hub↔pi, hub↔worker-e, or hub↔lab-site measurement, not more unit
 tests.
 
 ## 4. The meshd call-site plan (not wired in this branch)

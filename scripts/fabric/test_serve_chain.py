@@ -25,7 +25,7 @@ def _roster():
         "pk-b": {"pubkey": "pk-b", "name": "self-b", "operator": "me", "tier": "self",
                  "tenant": "home", "coord": "127.0.0.1:5541"},
         "pk-x": {"pubkey": "pk-x", "name": "opB", "operator": "opB", "tier": "stranger",
-                 "tenant": "opB", "coord": "10.50.0.9:5540"},
+                 "tenant": "opB", "coord": "192.0.2.10:5540"},
     }
 
 
@@ -74,7 +74,7 @@ def test_default_deny_propagates():
                              hidden_size=kw["hidden_size"], slice_for=kw["slice_for"],
                              min_tier_fn=MT, rank=RANK)
     only_stranger = {"pk-x": {"pubkey": "pk-x", "name": "opB", "operator": "opB",
-                              "tier": "stranger", "tenant": "opB", "coord": "10.50.0.9:5540"}}
+                              "tier": "stranger", "tenant": "opB", "coord": "192.0.2.10:5540"}}
     try:
         sc.build_chain_from_roster("prithvi-private", hidden_size=4096, package_location="/pkg",
                                    roster_loader=lambda: only_stranger,

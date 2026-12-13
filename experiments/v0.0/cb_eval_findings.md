@@ -52,7 +52,7 @@ The validation plan's fallback was always "if Python doesn't work, write a thin 
 - The ctypes path to `cb_eval` exposure was found and documented (`llama_cpp.ggml_backend_sched_eval_callback`).
 - The `ggml_tensor` struct layout (defined in `cb_eval_probe.py`) matches build 8142 and successfully decodes tensor names. Reusable if we ever come back to Python.
 - The `operator@node-e` setup (venv, llama-cpp-python 0.3.22, gguf-py from llama.cpp source tree) is reproducible and documented.
-- `prithvi/training/prithvi-merged/prithvi-q8.gguf` (Llama-3.2-3B fine-tune, 28 blocks) on the home PC is a working test model.
+- `<adjacent-project-path>` (Llama-3.2-3B fine-tune, 28 blocks) on the home PC is a working test model.
 
 ## Next session — concrete plan
 

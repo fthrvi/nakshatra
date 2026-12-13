@@ -19,7 +19,7 @@ workers:
     address: 203.0.113.10
     port: 5530
     layer_range: [0, 16]
-    sub_gguf_path: /home/operator/llama70b/w0.gguf
+    sub_gguf_path: ~/llama70b/w0.gguf
     mode: first
   - id: node-b-5531
     address: 203.0.113.12

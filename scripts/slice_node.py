@@ -4,7 +4,7 @@ pull them. Stop the process and the TTL evicts the node automatically (no manual
 deregister). The live arm of the placement directory.
 
 Usage:
-  python slice_node.py --slices ~/.nakshatra/slices --node 10.42.0.3:8077 \
+  python slice_node.py --slices ~/.nakshatra/slices --node <mesh-addr>:8077 \
       --dir /mnt/mesh/slice-directory --port 8077 --interval 60
 """
 from __future__ import annotations

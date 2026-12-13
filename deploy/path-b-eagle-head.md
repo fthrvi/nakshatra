@@ -15,7 +15,7 @@ actually want to serve.
   WAN** (the head rides with the target's first shard). Ideal for a distributed split.
 
 ## Where it runs
-- **Training: ijru's RTX 3060 (CUDA).** The hub GPU is gfx1201 — torch/rocBLAS has no
+- **Training: worker-b's RTX 3060 (CUDA).** The hub GPU is gfx1201 — torch/rocBLAS has no
   kernels for it (training path broken; that's why TTS/transformers failed there). The
   3060's CUDA stack trains fine. The 8B target (~16GB fp16) is tight on 12GB → train
   in 8-bit / LoRA-style or offload; the EAGLE head itself is small.
@@ -23,11 +23,11 @@ actually want to serve.
   hops), exactly like Path A's local draft — then the existing M3 verify path commits.
 
 ## Pipeline (executable steps)
-1. **Env on ijru** (CUDA torch already works): `pip install --user eagle3` (or clone
+1. **Env on worker-b** (CUDA torch already works): `pip install --user eagle3` (or clone
    SafeAILab/EAGLE), transformers, accelerate, datasets.
-2. **Target + data:** **PRITHVI'S OWN model** — `prithvi/training/prithvi-merged/`
+2. **Target + data:** **PRITHVI'S OWN model** — `<adjacent-project-path>`
    (Llama-3.1-8B safetensors, his trained voice; the model we actually SERVE as
-   `prithvi:latest`). This is the right target for two reasons: (a) Prithvi's explicit
+   `prithvi:latest`). This is the right target for two reasons: (a) the agent harness's explicit
    ask — "it won't train for DeepSeek-R1; it's MY model"; (b) product logic — accelerating
    the model we serve is the real win, and a bespoke fine-tune is *exactly* the case a
    generic off-the-shelf draft can't match (the EAGLE head is the only lever). The HF
@@ -35,7 +35,7 @@ actually want to serve.
    (DeepSeek-R1 was the earlier placeholder; superseded.) Generate ~50–100k tokens of the
    target's OWN outputs on a reasoning+factual+code prompt mix (self-distillation data —
    EAGLE trains the head to mimic the target's feature→token map).
-3. **Train the EAGLE-3 head** on ijru (a few GPU-hours): head predicts the target's next
+3. **Train the EAGLE-3 head** on worker-b (a few GPU-hours): head predicts the target's next
    token from its penultimate hidden state; checkpoint by acceptance on a held-out set.
 4. **Acceptance gate (on netsim):** measure τ per content-class (factual/code/reasoning).
    Promote only if reasoning τ ≥ ~3 (vs ~1 for the generic draft).
@@ -49,14 +49,14 @@ actually want to serve.
    greedy output.
 
 ## First concrete step (next session)
-On ijru: stand up the EAGLE env + the self-distillation data generator against the
+On worker-b: stand up the EAGLE env + the self-distillation data generator against the
 target served locally (the 3060 runs the 8B for generation). That's the gate to training.
 
 ## Foundation fixes uncovered en route (do alongside)
 - `experiments/v0.0/partial_gguf.py`: auto-detect `tie_word_embeddings` and keep
   token_embd on the LAST shard for tied models (Llama-3.2-1B/3B). Today needs manual
   `--keep-token-embd --keep-output`.
-- ijru CUDA daemon failed to load a 3B slice (rc=2) while loading the 8B fine —
+- worker-b CUDA daemon failed to load a 3B slice (rc=2) while loading the 8B fine —
   investigate (small-model slice vs the CUDA partial-load build).
 
 ## Status

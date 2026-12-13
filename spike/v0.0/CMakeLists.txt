@@ -4,7 +4,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # Path to llama.cpp checkout; override with -DLLAMA_DIR=...
-set(LLAMA_DIR "/home/operator/llama.cpp" CACHE PATH "llama.cpp checkout")
+set(LLAMA_DIR "~/llama.cpp" CACHE PATH "llama.cpp checkout")
 
 function(add_spike_target name src)
     add_executable(${name} ${src})

@@ -19,8 +19,8 @@ REF = sf.SliceRef("m", "h", 0, 16)   # filename m@h-L0-16.gguf
 
 def test_publish_to_dir_per_node_files(tmp_path):
     d = str(tmp_path / "dir")
-    sd.publish_to_dir(d, "10.0.0.1:8077", ["m@h-L0-16.gguf"])
-    sd.publish_to_dir(d, "10.0.0.2:8077", ["m@h-L16-32.gguf"])
+    sd.publish_to_dir(d, "192.0.2.2:8077", ["m@h-L0-16.gguf"])
+    sd.publish_to_dir(d, "192.0.2.3:8077", ["m@h-L16-32.gguf"])
     files = sorted(os.listdir(d))
     assert len(files) == 2            # one file per node, no clobber
     assert all(f.endswith(".json") for f in files)

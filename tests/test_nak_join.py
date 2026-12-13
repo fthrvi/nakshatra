@@ -23,7 +23,7 @@ import install as I  # noqa: E402
 import joincode  # noqa: E402
 from network import join_setup, nak, nakd  # noqa: E402
 
-REL = {"url": "http://10.42.0.1:8960", "channel": "canary", "pubkey": "e" * 64, "version": "0.6.0"}
+REL = {"url": "http://192.0.2.2:8960", "channel": "canary", "pubkey": "e" * 64, "version": "0.6.0"}
 
 
 def _invite(p, **kw):
@@ -95,7 +95,7 @@ def test_installer_accepts_nka_address_and_rejects_prefix_kind_confusion(net):
     a = net("inviter")
     code = joincode.encode_address(
         a.person_priv, a.node.node, [{"node": a.node.node, "addrs": []}],
-        days=90, from_name="Biswa", release=REL)
+        days=90, from_name="the operator", release=REL)
     parsed = I.parse_invite(code)
     assert parsed["kind"] == "address" and parsed["release"] == REL
     with pytest.raises(I.InstallError, match="must use the nka1"):
@@ -298,7 +298,7 @@ def test_existing_expired_grant_is_preserved_separately(tmp_path):
 def test_established_node_agent_rename_never_mints_or_renames(tmp_path):
     join_setup.ensure_identity(tmp_path)
     net_dir = tmp_path / ".nakshatra" / "net"
-    (net_dir / "agent").write_text("bro-agent\n")
+    (net_dir / "agent").write_text("worker_c-agent\n")
     before = _identity_snapshot(tmp_path)
 
     with pytest.raises(SystemExit) as refused:
@@ -306,7 +306,7 @@ def test_established_node_agent_rename_never_mints_or_renames(tmp_path):
 
     message = str(refused.value)
     assert "refusing to mint, rotate, or rename" in message
-    assert "--agent bro-agent --caps nak.msg,nak.task.claim --ttl 31536000" in message
+    assert "--agent worker_c-agent --caps nak.msg,nak.task.claim --ttl 31536000" in message
     assert "--reuse-key" not in message
     assert _identity_snapshot(tmp_path) == before
 
@@ -431,7 +431,7 @@ def test_established_node_with_only_grant_missing_reuses_surviving_key(tmp_path)
 
 def test_join_end_to_end_request_reaches_the_inviter(net, tmp_path, monkeypatch, capsys):
     a = net("inviter")
-    code = _invite(a, note="for rajesh", from_name="Biswa")
+    code = _invite(a, note="for rajesh", from_name="the operator")
     a.node.register_invite(code)
     home = tmp_path / "rajesh"
     join_setup.ensure_identity(home)                # what the installer's setup does first
@@ -445,10 +445,10 @@ def test_join_end_to_end_request_reaches_the_inviter(net, tmp_path, monkeypatch,
     monkeypatch.setenv("NAK_JOIN_NO_SYSTEMD", "1")
     assert join_setup.main(["--invite", code, "--name", "Rajesh", "--home", str(home)]) == 0
     out = capsys.readouterr().out
-    assert "request sent" in out and "nak accept" in out and "appears here as 'Biswa'" in out
+    assert "request sent" in out and "nak accept" in out and "appears here as 'the operator'" in out
     assert "~/.local/bin/nak-mcp" in out and "nakc mcp" not in out
     c = node.store.contact(a.person_pub)
-    assert c["petname"] == "Biswa" and c["name_src"] == "self-chosen"          # NOT the note "for rajesh"
+    assert c["petname"] == "the operator" and c["name_src"] == "self-chosen"          # NOT the note "for rajesh"
     reqs = a.node.store.requests()
     assert len(reqs) == 1 and reqs[0]["nickname"] == "Rajesh"
     a.node.accept(reqs[0]["id"], petname="rajesh")
@@ -460,7 +460,7 @@ def test_join_setup_address_path_sends_request_and_prints_person_boundary(net, t
     a = net("inviter")
     code = joincode.encode_address(
         a.person_priv, a.node.node, [{"node": a.node.node, "addrs": []}],
-        days=90, from_name="Biswa", release=REL)
+        days=90, from_name="the operator", release=REL)
     _register_address(a, code)
     home = tmp_path / "stranger"
     join_setup.ensure_identity(home)
@@ -476,7 +476,7 @@ def test_join_setup_address_path_sends_request_and_prints_person_boundary(net, t
     try:
         assert join_setup.main(["--invite", code, "--name", "Unknown", "--home", str(home)]) == 0
         out = capsys.readouterr().out
-        assert "your request was sent; nothing is shared until Biswa accepts" in out
+        assert "your request was sent; nothing is shared until the operator accepts" in out
         assert wait(lambda: len(a.node.store.requests()) == 1)
         request = a.node.store.requests()[0]
         assert request["nickname"] == "Unknown" and request["source"] == "address"
@@ -590,13 +590,13 @@ def test_invite_line_checks_the_installer_fingerprint_before_running_it(tmp_path
     (prefix / "current").mkdir(parents=True)
     files = {"install.py": b"print('real installer')\n", "releasekit.py": b"# kit\n"}
     shas = {k: hashlib.sha256(v).hexdigest() for k, v in files.items()}
-    (prefix / "config.json").write_text(json.dumps({"source": "http://10.42.0.1:8960", "channel": "canary",
+    (prefix / "config.json").write_text(json.dumps({"source": "http://192.0.2.2:8960", "channel": "canary",
                                                     "pubkey": "e" * 64}))
     (prefix / "current" / "manifest.json").write_text(json.dumps({"version": "0.6.0", "bootstrap": shas}))
     monkeypatch.setenv("NAK_NODE_PREFIX", str(prefix))
     monkeypatch.setenv("NAK_NET_DIR", str(tmp_path / "no-net"))   # never read the real ~/.nakshatra/net
     release, line = nak._release_for_invite()
-    assert release == REL and "http://10.42.0.1:8960/canary/0.6.0/install.py" in line and "{CODE}" in line
+    assert release == REL and "http://192.0.2.2:8960/canary/0.6.0/install.py" in line and "{CODE}" in line
     check = line.split(" && ")[3]                    # the printf | sha256sum -c step, exactly as sent
     d = tmp_path / "dl"
     d.mkdir()
@@ -610,7 +610,7 @@ def test_invite_line_checks_the_installer_fingerprint_before_running_it(tmp_path
 def test_invite_prefers_the_public_release_host(tmp_path, monkeypatch):
     prefix = tmp_path / "node"
     (prefix / "current").mkdir(parents=True)
-    (prefix / "config.json").write_text(json.dumps({"source": "http://10.42.0.1:8960", "channel": "canary",
+    (prefix / "config.json").write_text(json.dumps({"source": "http://192.0.2.2:8960", "channel": "canary",
                                                     "pubkey": "e" * 64}))
     (prefix / "current" / "manifest.json").write_text(json.dumps({"version": "0.6.3", "bootstrap": {
         "install.py": "a" * 64, "releasekit.py": "b" * 64}}))

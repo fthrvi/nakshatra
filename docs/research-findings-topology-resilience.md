@@ -20,13 +20,13 @@ Self-healing in peer-to-peer networks under repeated attack by an **omniscient a
 ### Relevance to Nakshatra
 
 **Direct:**
-- **Worker mesh resilience:** Nakshatra's 5-machine cluster + future lab nodes form a mesh. When a worker fails (or a layer becomes unavailable), the forgiving-tree approach offers a **topology-independent** repair: add edges locally rather than re-registering globally with Sthambha.
+- **Worker mesh resilience:** Nakshatra's 5-machine cluster + future lab nodes form a mesh. When a worker fails (or a layer becomes unavailable), the forgiving-tree approach offers a **topology-independent** repair: add edges locally rather than re-registering globally with the inference runtime.
 - **Bounded resource growth:** Key constraint — workers have limited bandwidth/CPU. The $O(1)$ message/round + degree-of-3 growth ensures repairs don't become a bottleneck (compare to naive mesh healing, which might flood all nodes).
-- **Orthogonal to admission control:** This complements Sthambha's layer-cache + planner. Registry can focus on *what* compute is available; topology layer ensures *connectivity is maintained* under continuous churn.
+- **Orthogonal to admission control:** This complements the inference runtime's layer-cache + planner. Registry can focus on *what* compute is available; topology layer ensures *connectivity is maintained* under continuous churn.
 
 **Potential implementation hooks:**
 - Worker heartbeat → detect node deletion candidate.
-- Local repair: identify $O(1)$ new peers to connect to (via Sthambha's registry) rather than full re-mesh.
+- Local repair: identify $O(1)$ new peers to connect to (vithe inference runtime's registry) rather than full re-mesh.
 - Verify: degree stays bounded, latency to all workers stays $O(\log \log n)$-competitive.
 
 ### Status
@@ -54,17 +54,17 @@ Enable **privacy-preserving collaborative computation** in large-scale P2P netwo
 ### Relevance to Nakshatra
 
 **Direct:**
-- **Distributed routing decisions:** Currently, Sthambha (L3) is the central registry deciding worker assignments. With SMC, workers could **collectively decide peer routing** (who should talk to whom for layer fetching, bandwidth balancing) without a central authority, while each worker keeps its internal state (load, available bandwidth, reliability metrics) secret.
+- **Distributed routing decisions:** Currently, the inference runtime (L3) is the central registry deciding worker assignments. With SMC, workers could **collectively decide peer routing** (who should talk to whom for layer fetching, bandwidth balancing) without a central authority, while each worker keeps its internal state (load, available bandwidth, reliability metrics) secret.
 - **Trust & reputation computation:** Instead of a central reputation score, workers collaboratively compute mutual trust (e.g., "Worker-B is reliable for Layer-X") without exposing individual request histories.
 - **Collaborative layer caching:** Nodes could agree on shared cache eviction policies and layer placement without revealing cache contents or access patterns.
 
 **Potential implementation hooks:**
 - **Phase 1 (v0.2+):** Prototype SMC for a single decision (e.g., "which worker should fetch Layer-5?") among a small subset (3–5 workers).
-- **Phase 2:** Extend to full routing layer, replacing central Sthambha decisions with Worker collective agreements.
+- **Phase 2:** Extend to full routing layer, replacing central the inference runtime decisions with Worker collective agreements.
 - **Privacy guarantee:** No worker learns another's latency, available VRAM, or compute capacity unless explicitly revealed.
 
 ### Status
-**Verdict:** BENEFICIAL (deferred, strategic architecture shift). Solves a real problem (central coordinator is a single point of failure + privacy leakage), but requires significant refactor of Sthambha's decision pipeline. Current v0.1 assumes trusted Sthambha; this enables v1.0+ migration to peer-driven governance.
+**Verdict:** BENEFICIAL (deferred, strategic architecture shift). Solves a real problem (central coordinator is a single point of failure + privacy leakage), but requires significant refactor of the inference runtime's decision pipeline. Current v0.1 assumes trusted the inference runtime; this enables v1.0+ migration to peer-driven governance.
 
 ### Open Questions
 - **Latency overhead:** SMC adds communication rounds. What's the actual $O(?)$ cost per decision vs. single-round registry query? Is it acceptable for layer-fetch routing (low frequency) vs. per-token routing (high frequency)?
@@ -89,7 +89,7 @@ Prevent **replay attacks** and **unauthorized request execution** in distributed
 ### Relevance to Nakshatra
 
 **Direct:**
-- **Worker-to-coordinator authentication:** When a worker submits an inference task (e.g., "process tokens for layer-5 of llama-70b"), Sthambha pillar must verify:
+- **Worker-to-coordinator authentication:** When a worker submits an inference task (e.g., "process tokens for layer-5 of llama-70b"), the inference runtime pillar must verify:
   - Is this worker's session still valid? (Session ID check)
   - Have I already executed this exact task? (Request ID check → prevents double-execution)
 - **Fault tolerance:** Worker crashes during token processing → retransmits same request. Without Request ID deduplication, the pillar would execute twice, wasting compute and producing inconsistent outputs.
@@ -106,7 +106,7 @@ Prevent **replay attacks** and **unauthorized request execution** in distributed
     "tokens": [...],
   }
   ```
-- **Sthambha pillar logging:** Maintain `{request_id: execution_result}` map; return cached result on duplicate.
+- **the inference runtime pillar logging:** Maintain `{request_id: execution_result}` map; return cached result on duplicate.
 - **Session timeout:** After 1 hour (configurable), invalidate `session_id`, force re-authentication.
 
 ### Status
@@ -115,7 +115,7 @@ Prevent **replay attacks** and **unauthorized request execution** in distributed
 ### Open Questions
 - **Request ID TTL:** How long do we keep completed Request IDs in the dedup map? (Infinite = memory leak; too short = window for replay.) Suggest: keep for 24 hours or until worker reconnects.
 - **Clock skew:** Nonce-based Request IDs assume loosely synchronized clocks. If a worker's clock drifts, it might generate duplicate nonces. Solution: include worker ID + sequence counter instead of timestamp.
-- **Distributed pillar:** If Sthambha has multiple pillar replicas (v1.0+), how do they share the Request ID dedup map? Consensus (Raft/Paxos) or eventual consistency with conflict resolution?
+- **Distributed pillar:** If the inference runtime has multiple pillar replicas (v1.0+), how do they share the Request ID dedup map? Consensus (Raft/Paxos) or eventual consistency with conflict resolution?
 
 ---
 
@@ -152,7 +152,7 @@ worker_gp = LowRankGP(
     y=worker_logs["latency_ms"],
     num_inducing_points=50  # m=50 << n (thousands of logs)
 )
-# Sthambha coordinator: aggregate worker GPs
+# the inference runtime coordinator: aggregate worker GPs
 def predict_latency(query):
     predictions = [worker_a_gp.predict(query),
                    worker_b_gp.predict(query),
@@ -198,7 +198,7 @@ Complex distributed systems (multi-scale, multi-domain) waste compute resources 
   - **Disaggregated (crisis):** Individual worker agents; per-token latency heuristics; routing optimization (full compute).
 
 **Practical hooks:**
-- **Normal operation:** Sthambha tracks aggregate `{throughput_avg, latency_p95, error_rate}` per pool. Coordinator uses simple round-robin routing. Cost: negligible.
+- **Normal operation:** the inference runtime tracks aggregate `{throughput_avg, latency_p95, error_rate}` per pool. Coordinator uses simple round-robin routing. Cost: negligible.
 - **Load spike / SLO breach:** Disaggregate → track per-worker `{queue_length, predicted_latency, reliability}`. Activate adaptive routing (Parallel GP from Paper 4). Activate Forgiving Tree monitoring (Paper 1). Cost: scales with urgency.
 - **Node failure:** Immediately disaggregate affected cluster. Activate topology repair. Once healed, re-aggregate if remaining workers are healthy.
 

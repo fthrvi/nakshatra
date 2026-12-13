@@ -1,14 +1,14 @@
-# Path B (EAGLE-3 head for Prithvi) — overnight autonomous run handoff
+# Path B (EAGLE-3 head for the agent harness) — overnight autonomous run handoff
 
-**Run date:** 2026-06-21, ~02:00–morning MDT. Biswa asleep; agent autonomous.
-**Goal for the night:** transfer Prithvi's model to ijru, generate self-distillation
+**Run date:** 2026-06-21, ~02:00–morning MDT. the operator asleep; agent autonomous.
+**Goal for the night:** transfer the agent harness's model to worker-b, generate self-distillation
 data, and PROVE EAGLE-3 head training runs for *his* model on the 3060.
 
-## ✅ OUTCOME: PROVEN. The EAGLE-3 head is TRAINING on Prithvi's own model.
-Live on ijru's RTX 3060: 4-bit frozen target + fp16 draft + bnb PagedAdamW8bit,
+## ✅ OUTCOME: PROVEN. The EAGLE-3 head is TRAINING on the agent harness's own model.
+Live on worker-b's RTX 3060: 4-bit frozen target + fp16 draft + bnb PagedAdamW8bit,
 ~`[step 200] ploss0=0.26 acc0≈0.31`. Loss computes, per-position acceptance is
 non-zero. Path B is real for the model we serve. **What runs it:** NOT deepspeed
-(its cpu_adam extension won't build on ijru) — a standalone loop `~/standalone_train.py`
+(its cpu_adam extension won't build on worker-b) — a standalone loop `~/standalone_train.py`
 that reuses EAGLE's exact dataset builder + `Model.forward` loss. Checkpoints →
 `~/eagle-out/head_step*.pt` every 500 steps; log `~/eagle-train.log`.
 
@@ -22,33 +22,33 @@ that reuses EAGLE's exact dataset builder + `Model.forward` loss. Checkpoints �
 5. `scandata` `num_proc=48` fork-bomb after the 4-bit target is resident → OOM-killer
    (-9). Fixed by **pre-building `cache.pt` with no model in RAM** (`build_cache.py`)
    and NOT deleting it; scandata then skips the heavy path. Also dropped num_proc→4.
-6. deepspeed `DeepSpeedCPUAdam` (cpu offload) extension won't build on ijru → abandoned
+6. deepspeed `DeepSpeedCPUAdam` (cpu offload) extension won't build on worker-b → abandoned
    deepspeed entirely for the standalone bnb-8bit-optimizer loop. This is what fits 12GB
    AND avoids cpu_adam: 4-bit target 5.9GB + fp16 draft ~2GB + 8-bit optim ~0.8GB.
 7. Orphaned dataset-worker processes from failed deepspeed launches piled to ~17GB RAM
    — always `pkill -9 -f standalone_train.py` (or main.py) before relaunch.
 
-## TL;DR state machine (all on ijru, prithviraj@10.0.0.227)
-1. ✅ **Model transferred** — `~/prithvi-target/` = Prithvi's Llama-3.1-8B (9 safetensors
+## TL;DR state machine (all on worker-b, prithviraj@192.0.2.10)
+1. ✅ **Model transferred** — `<adjacent-project-path>` = the agent harness's Llama-3.1-8B (9 safetensors
    shards + index + tokenizer + q8 gguf). GGUFs included so the 3060 can both generate
    and (later) be served.
-2. ✅ **llama-server built + serving** Prithvi-q8 on the 3060 (`:8080`) for data-gen.
+2. ✅ **llama-server built + serving** the agent harness-q8 on the 3060 (`:8080`) for data-gen.
 3. 🔄 **Data-gen running** → `~/eagle-data/{train,test}.jsonl` (ShareGPT format).
-   ~6,200 of Prithvi's OWN completions on an Alpaca+GSM8K prompt mix. Rate ~0.87/s →
+   ~6,200 of the agent harness's OWN completions on an Alpaca+GSM8K prompt mix. Rate ~0.87/s →
    ~2h. Log: `~/eagle-datagen.log`. Validated early: coherent, no empty/robotic refusals.
 4. ⏳ **Training auto-armed** — `~/eagle-train-orchestrate.sh` waits for (a) deepspeed
    install, (b) data-gen DONE, then stops the server (frees the 3060) and launches
    EAGLE-3 training. Log: `~/eagle-train.log`, orch log `~/eagle-train-orch.log`.
 
 ## Why each non-obvious choice
-- **Target = Prithvi's own model** (not DeepSeek-R1): his explicit ask + the only case a
+- **Target = the agent harness's own model** (not DeepSeek-R1): his explicit ask + the only case a
   generic draft can't match. See `path-b-eagle-head.md`.
-- **Generate on ijru's 3060, not the hub:** keeps the hub gfx1201 free for Prithvi's
+- **Generate on worker-b's 3060, not the hub:** keeps the hub gfx1201 free for the agent harness's
   04:07 nightly LoRA (the earlier OOM was demo workers colliding with it — must not recur).
 - **Data-gen and training are SEQUENTIAL** on the single 3060: server(q8 8.5GB) +
   training(4-bit target 5GB) can't coexist in 12GB. Orchestrator enforces the handoff.
 - **Target loaded in 4-bit (nf4) for training** (`cnets.py` patched): frozen target is
-  inference-only for hidden-state extraction, and we serve Prithvi as q8 anyway, so a
+  inference-only for hidden-state extraction, and we serve the agent harness as q8 anyway, so a
   4-bit target is well-matched. Original saved as `cnets.py.orig`.
 - **Optimizer offloaded to CPU** (`ds_config.json` patched): 4-bit target + draft +
   fp32 AdamW would exceed 12GB; offload keeps GPU ≈9GB. Original `ds_config.json.orig`.
@@ -65,7 +65,7 @@ that reuses EAGLE's exact dataset builder + `Model.forward` loss. Checkpoints �
 
 ## What to check in the morning
 ```
-ssh prithviraj@10.0.0.227
+ssh prithviraj@192.0.2.10
 tail -40 ~/eagle-train.log                       # "[step N] ... acc0=.." lines
 ls -la ~/eagle-out/head_step*.pt                 # checkpoints (every 500 steps)
 pgrep -af standalone_train.py                    # still training?
@@ -81,7 +81,7 @@ over a window. NOTE: a *converged* high-τ head is a multi-day run; tonight's ba
 
 ## To RESUME / restart training
 ```
-ssh prithviraj@10.0.0.227
+ssh prithviraj@192.0.2.10
 pkill -9 -f standalone_train.py                  # always kill first (orphan guard)
 cd ~ && setsid bash -c "~/miniconda3/envs/eagle/bin/python ~/standalone_train.py \
   > ~/eagle-train.log 2>&1" &                     # cache.pt is preserved; restarts fast
@@ -100,7 +100,7 @@ let it run many epochs, or scale data; add resume-from-`head_step*.pt` if needed
 
 ## v2 quality levers (not done tonight, deliberately)
 - **Persona match:** data-gen used NO system prompt and EAGLE's preprocess injects a
-  generic one. For a truly Prithvi-matched head, use HIS canonical system prompt in BOTH
+  generic one. For a truly the agent harness-matched head, use HIS canonical system prompt in BOTH
   data-gen and `cnets.py.scandata`/`build_dataset_rank`. Deferred: his prompt is heavy
   (context/memory pressure on a 12GB GPU). Second-order vs training on his weights at all.
 - **Integration:** add `EagleDraft` to `scripts/speculative.py` (loads the head, drafts K
@@ -108,7 +108,7 @@ let it run many epochs, or scale data; add resume-from-`head_step*.pt` if needed
   trained checkpoint first.
 
 ## Slow-LAN note (logged for the big-model vision)
-hub→ijru rsync ran ~13 MB/s/stream (~26 MB/s aggregate) — far below gigabit. Likely
+hub→worker-b rsync ran ~13 MB/s/stream (~26 MB/s aggregate) — far below gigabit. Likely
 ssh-cipher CPU-bound or a non-gigabit path. Matters for shipping shards/weights between
 nodes at scale; worth profiling (`-c aes128-gcm` cipher, or a raw socket) before the
 big-model split work.

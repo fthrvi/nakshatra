@@ -1142,7 +1142,7 @@ def owner_lease_state(last_clear_at: Optional[float], now: float, ttl_s: float,
         return "lapsed", "owner lease has not received a clear heartbeat"
     # live <= 3/4 TTL < stale <= TTL < lapsed. The stale band used to start at TTL/2 (3 s), but a
     # Windows sentinel's ~2-3 s cadence (1 s GPU-counter sample) kept crossing it, and stale refuses
-    # new sessions, so requests bounced at random (blackwell, 2026-10-13). The lapse point (TTL) is unchanged.
+    # new sessions, so requests bounced at random (worker-b, 2026-10-13). The lapse point (TTL) is unchanged.
     state, _detail = node_state(
         last_clear_at, now, interval=ttl_s / 4.0,
         miss_stale=3, miss_dead=4,
@@ -1750,7 +1750,7 @@ class OwnerLease:
                 # Only a real lapse restarts the resume window. "stale" is the jitter band
                 # (a heartbeat a little late): it already refuses new sessions, but counting
                 # it as a restart kept a Windows sentinel (1 s GPU-counter sample + 2 s
-                # sleep) from ever accruing 30 s of resume time on blackwell.
+                # sleep) from ever accruing 30 s of resume time on worker-b.
                 if prior_state == "lapsed" or self._resume_since is None:
                     self._resume_since = now
                 self._explicitly_clear = True
@@ -5073,7 +5073,7 @@ def main():
     ap.add_argument("--layer-start", type=int, required=True)
     ap.add_argument("--layer-end", type=int, required=True)
     ap.add_argument("--model-id", type=str, default="nakshatra-v0.1")
-    ap.add_argument("--daemon-bin", type=str, default="/home/operator/llama.cpp/build/bin/llama-nakshatra-worker")
+    ap.add_argument("--daemon-bin", type=str, default="~/llama.cpp/build/bin/llama-nakshatra-worker")
     ap.add_argument("--n-ctx", type=int, default=256)
     ap.add_argument("--n-threads", type=int, default=0,
                     help="threads for llama_decode; 0 = let llama.cpp pick a default")

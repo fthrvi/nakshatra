@@ -99,7 +99,7 @@ patch -p4 < experiments/v0.0/m4_patches/llama-model-loader.cpp.patch
 cd build && cmake --build . --target llama-cli -j 4
 
 # Tests:
-./bin/llama-cli -m ~/prithvi/training/prithvi-merged/prithvi-q8.gguf \
+./bin/llama-cli -m <adjacent-project-path> \
                 -p "The capital of France is" -n 1 -ngl 0 -t 4 -c 256
 # Expected: produces ' Paris' (M4 step 1 doesn't regress baseline)
 

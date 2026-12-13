@@ -23,11 +23,11 @@ workers:
     address: 127.0.0.1
     port: 5550
     layer_range: [0, 40]
-    sub_gguf_path: /home/prithvi/.nakshatra/models/dsr1-70b-a.gguf
+    sub_gguf_path: ~/.nakshatra/models/dsr1-70b-a.gguf
     mode: first
   - id: dsr1-70b-b
-    address: 100.93.112.98   # Mac4 (Tailscale)
+    address: <overlay-addr>   # Mac4 (Tailscale)
     port: 5550
     layer_range: [40, 80]
-    sub_gguf_path: /Users/bishwa/.nakshatra/models/dsr1-70b-b.gguf
+    sub_gguf_path: ~/.nakshatra/models/dsr1-70b-b.gguf
     mode: last

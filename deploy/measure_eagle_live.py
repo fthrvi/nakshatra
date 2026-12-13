@@ -6,7 +6,7 @@ EagleDraft head -> cmd=1 all_logits verify (seq 0, M3-fused KV trim) -> accept.
 Output identical to plain greedy by construction (verify corrects every reject);
 the speedup is wall-clock tok/s. Reports plain tok/s, EAGLE tok/s, mean accepted/step.
 
-Run on ijru (conda eagle env: torch+CUDA). Usage:
+Run on worker-c (conda eagle env: torch+CUDA). Usage:
   ~/miniconda3/envs/eagle/bin/python measure_eagle_live.py <whole_gguf> <head.pt> <base> <eagle_cfg> [prompt]
 """
 import os, sys, time, struct, subprocess, threading, glob

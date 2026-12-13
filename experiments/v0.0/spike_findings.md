@@ -13,7 +13,7 @@ Operationalises the v0.0 spike from [`docs/v0.0-validation-plan.md`](../../docs/
 |---|---|
 | Host | `operator@node-a` (Linux home PC, no Metal) |
 | Hardware | AMD Radeon RX 9070 XT (CPU-only for spike), 32 GB RAM |
-| Model | `~/prithvi/training/prithvi-merged/prithvi-q8.gguf` (Llama-3.2-3B fine-tune, 28 blocks, Q8_0) |
+| Model | `<adjacent-project-path>` (Llama-3.2-3B fine-tune, 28 blocks, Q8_0) |
 | Source | [`spike.cpp`](spike.cpp), built via `cmake --build . --target llama-nakshatra-spike` |
 | Build target | `~/llama.cpp/build/bin/llama-nakshatra-spike` (clone of `examples/eval-callback`, ~205 lines) |
 | Split point | `l_out-13` — the residual stream output of layer 13 (mid-cut of 28 blocks) |
@@ -101,7 +101,7 @@ cd ~/llama.cpp
 # spike.cpp is at examples/nakshatra-spike/spike.cpp; build with:
 cmake --build build --target llama-nakshatra-spike -j 4
 
-MODEL=~/prithvi/training/prithvi-merged/prithvi-q8.gguf
+MODEL=<adjacent-project-path>
 PROMPT="The capital of France is"
 PORT=5566
 

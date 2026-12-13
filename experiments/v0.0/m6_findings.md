@@ -9,7 +9,7 @@
 
 ```
 $ python scripts/client.py --config scripts/cluster_crossmachine.yaml \
-                           --model-path ~/prithvi/training/prithvi-merged/prithvi-q8.gguf \
+                           --model-path <adjacent-project-path> \
                            --prompt "The capital of France is" --max-tokens 1
 
 [chain] 2 workers in config
@@ -81,10 +81,10 @@ The plan budgeted 12-20 weeks for the work that landed in ~2 days of focused eff
 ```bash
 # On HOST 1 (Linux, the model is available):
 python experiments/v0.0/partial_gguf.py \
-    /home/operator/prithvi/training/prithvi-merged/prithvi-q8.gguf \
+    ~/<adjacent-project-path> \
     /tmp/cuts/w0_v2.gguf --start 0 --end 14
 python experiments/v0.0/partial_gguf.py \
-    /home/operator/prithvi/training/prithvi-merged/prithvi-q8.gguf \
+    ~/<adjacent-project-path> \
     /tmp/cuts/wlast_v2.gguf --start 14 --end 28 --keep-token-embd
 
 # Apply M4 patches and build llama-nakshatra-worker on each machine.

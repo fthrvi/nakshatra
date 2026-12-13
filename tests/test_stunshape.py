@@ -5,9 +5,9 @@ from stunshape import shape_observations
 class TestShapeObservations(unittest.TestCase):
     def test_two_clean_ipv4_replies(self):
         replies = [
-            {"server": "stun1.example.com", "local_port": 50000, "local_ip": "192.168.1.100",
+            {"server": "stun1.example.com", "local_port": 50000, "local_ip": "203.0.113.101",
              "mapped": "203.0.113.50:40000", "error": None},
-            {"server": "stun2.example.com", "local_port": 50001, "local_ip": "192.168.1.100",
+            {"server": "stun2.example.com", "local_port": 50001, "local_ip": "203.0.113.101",
              "mapped": "203.0.113.51:40001", "error": None}
         ]
         observations, problems = shape_observations(replies)
@@ -33,9 +33,9 @@ class TestShapeObservations(unittest.TestCase):
     
     def test_reply_with_error_dropped(self):
         replies = [
-            {"server": "stun1.example.com", "local_port": 50000, "local_ip": "192.168.1.100",
+            {"server": "stun1.example.com", "local_port": 50000, "local_ip": "203.0.113.101",
              "mapped": "203.0.113.50:40000", "error": None},
-            {"server": "stun2.example.com", "local_port": 50001, "local_ip": "192.168.1.100",
+            {"server": "stun2.example.com", "local_port": 50001, "local_ip": "203.0.113.101",
              "mapped": None, "error": "timeout"}
         ]
         observations, problems = shape_observations(replies)
@@ -45,7 +45,7 @@ class TestShapeObservations(unittest.TestCase):
     
     def test_mapped_none_dropped(self):
         replies = [
-            {"server": "stun1.example.com", "local_port": 50000, "local_ip": "192.168.1.100",
+            {"server": "stun1.example.com", "local_port": 50000, "local_ip": "203.0.113.101",
              "mapped": None, "error": None}
         ]
         observations, problems = shape_observations(replies)
@@ -55,7 +55,7 @@ class TestShapeObservations(unittest.TestCase):
     
     def test_mapped_no_colon(self):
         replies = [
-            {"server": "stun1.example.com", "local_port": 50000, "local_ip": "192.168.1.100",
+            {"server": "stun1.example.com", "local_port": 50000, "local_ip": "203.0.113.101",
              "mapped": "203.0.113.50", "error": None}
         ]
         observations, problems = shape_observations(replies)
@@ -65,7 +65,7 @@ class TestShapeObservations(unittest.TestCase):
     
     def test_non_numeric_port(self):
         replies = [
-            {"server": "stun1.example.com", "local_port": 50000, "local_ip": "192.168.1.100",
+            {"server": "stun1.example.com", "local_port": 50000, "local_ip": "203.0.113.101",
              "mapped": "203.0.113.50:abc", "error": None}
         ]
         observations, problems = shape_observations(replies)
@@ -75,7 +75,7 @@ class TestShapeObservations(unittest.TestCase):
     
     def test_port_zero(self):
         replies = [
-            {"server": "stun1.example.com", "local_port": 50000, "local_ip": "192.168.1.100",
+            {"server": "stun1.example.com", "local_port": 50000, "local_ip": "203.0.113.101",
              "mapped": "203.0.113.50:0", "error": None}
         ]
         observations, problems = shape_observations(replies)
@@ -85,7 +85,7 @@ class TestShapeObservations(unittest.TestCase):
     
     def test_port_99999(self):
         replies = [
-            {"server": "stun1.example.com", "local_port": 50000, "local_ip": "192.168.1.100",
+            {"server": "stun1.example.com", "local_port": 50000, "local_ip": "203.0.113.101",
              "mapped": "203.0.113.50:99999", "error": None}
         ]
         observations, problems = shape_observations(replies)
@@ -95,9 +95,9 @@ class TestShapeObservations(unittest.TestCase):
     
     def test_duplicate_server_collapses(self):
         replies = [
-            {"server": "stun1.example.com", "local_port": 50000, "local_ip": "192.168.1.100",
+            {"server": "stun1.example.com", "local_port": 50000, "local_ip": "203.0.113.101",
              "mapped": "203.0.113.50:40000", "error": None},
-            {"server": "stun1.example.com", "local_port": 50001, "local_ip": "192.168.1.100",
+            {"server": "stun1.example.com", "local_port": 50001, "local_ip": "203.0.113.101",
              "mapped": "203.0.113.51:40001", "error": None}
         ]
         observations, problems = shape_observations(replies)
@@ -109,7 +109,7 @@ class TestShapeObservations(unittest.TestCase):
     
     def test_output_contains_exactly_five_keys(self):
         replies = [
-            {"server": "stun1.example.com", "local_port": 50000, "local_ip": "192.168.1.100",
+            {"server": "stun1.example.com", "local_port": 50000, "local_ip": "203.0.113.101",
              "mapped": "203.0.113.50:40000", "error": None}
         ]
         observations, problems = shape_observations(replies)
@@ -130,7 +130,7 @@ class TestShapeObservations(unittest.TestCase):
     def test_none_entries(self):
         replies = [
             None,
-            {"server": "stun1.example.com", "local_port": 50000, "local_ip": "192.168.1.100",
+            {"server": "stun1.example.com", "local_port": 50000, "local_ip": "203.0.113.101",
              "mapped": "203.0.113.50:40000", "error": None},
             None
         ]
@@ -143,9 +143,9 @@ class TestShapeObservations(unittest.TestCase):
         malformed_inputs = [
             [123],  # non-dict in list
             [{"server": "test", "local_port": "not an int"}],  # wrong types
-            [{"server": "test", "local_port": 50000, "local_ip": "192.168.1.100",
+            [{"server": "test", "local_port": 50000, "local_ip": "203.0.113.101",
               "mapped": "203.0.113.50:40000", "error": None}],
-            [{"server": "test", "local_port": 50000, "local_ip": "192.168.1.100",
+            [{"server": "test", "local_port": 50000, "local_ip": "203.0.113.101",
               "mapped": "[2001:db8::1]:40000", "error": None}],
         ]
         for inp in malformed_inputs:

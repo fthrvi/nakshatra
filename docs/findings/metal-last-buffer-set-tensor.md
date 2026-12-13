@@ -97,6 +97,6 @@ Run `last`-mode workers on **CPU**: `--gpu-backend cpu --n-gpu-layers 0`. This i
 
 ## Cluster state at time of writing
 
-- Prithvi `:5530` worker still running, healthy (advertises full v0.5 capabilities — first machine to do so cluster-wide).
+- the agent harness `:5530` worker still running, healthy (advertises full v0.5 capabilities — first machine to do so cluster-wide).
 - node-e `:5534` worker killed; daemon binary on node-e is reverted to upstream `cp.embeddings = true`.
 - All 4 Mac `~/nakshatra-v0/` worker.py files are still on the intermediate (pre-§9.1/§9.5) revision. Updating them is independent of this finding.

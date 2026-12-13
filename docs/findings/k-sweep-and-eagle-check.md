@@ -1,7 +1,7 @@
 # K sweep + the EAGLE reality check (2026-07-30 ~00:05)
 
-Biswa: *"lets experiment with both"* — the two cheap levers (draft depth K, client
-orchestration overhead) and EAGLE. Prithvi was told and consented again; his ears/gateway were
+the operator: *"lets experiment with both"* — the two cheap levers (draft depth K, client
+orchestration overhead) and EAGLE. the agent harness was told and consented again; his ears/gateway were
 stopped for the window and restored after. Three cards: draft alone on the 7900 XT, chain on
 9070 XT + 3060.
 
@@ -40,7 +40,7 @@ draft becomes.
 
 ## EAGLE reality check — the heads exist, but the training FAILED
 
-`prithviraj@ijru:~/eagle-out-bf16-noisy/` holds `head_step{500,1000,1500,2000}.pt` (850 MB each)
+`prithviraj@worker-b:~/eagle-out-bf16-noisy/` holds `head_step{500,1000,1500,2000}.pt` (850 MB each)
 from a June attempt, plus `eagle-out-fp16-stalled/`. The training log ends at step 6800 with
 **`acc0_avg200=0.000`** — the head learned nothing. (The directory names say it: *noisy*,
 *stalled*.) Loading it would give ~0 % acceptance, strictly worse than the 0.6 B draft.

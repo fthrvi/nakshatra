@@ -24,12 +24,12 @@ Globally routable, no CGNAT, working v6 transit. Exactly as the audit said.
 | candidate | v6? | why not |
 |---|---|---|
 | VPS `45.63.109.137` (Vultr) | ✗ | `buzz.prithviloka.net` resolves only to `::ffff:45.63.109.137` — an IPv4-mapped address, no AAAA. Vultr offers v6; it has never been enabled or published. |
-| elitedesk `10.42.0.5` | ✗ | same LAN as the hub. Two boxes behind one router is not two sites — it measures a switch, not the internet. |
+| worker-e `192.0.2.10` | ✗ | same LAN as the hub. Two boxes behind one router is not two sites — it measures a switch, not the internet. |
 | CARC | ✗ | compute nodes have no outbound internet at all (verified on easley053). |
 | MacBook | — | roams; when it is at home it is site 1 again. |
 
 ⚠️ **The honest conclusion: this test cannot be completed today**, and running it between the
-hub and elitedesk would produce a number that looks like a result and measures nothing. A
+hub and worker-e would produce a number that looks like a result and measures nothing. A
 0.3 ms LAN RTT would be reported as "IPv6 direct path confirmed" and the first real
 cross-site run would contradict it.
 

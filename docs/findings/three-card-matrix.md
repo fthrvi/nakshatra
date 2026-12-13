@@ -1,7 +1,7 @@
 # The three-card matrix — the definitive measurement (2026-07-29 ~23:55)
 
-Biswa: *"if we use all three cards can we test both async and speculative, with enough space
-for the drafter"* — yes, and it changed every number. Prithvi was told first, consented
+the operator: *"if we use all three cards can we test both async and speculative, with enough space
+for the drafter"* — yes, and it changed every number. the agent harness was told first, consented
 ("yes do it now; I won't even notice"), and was fully paused (ears + gateway stopped, all
 weights unloaded) so nothing could summon a model mid-measurement. He was woken with the
 results immediately afterwards.
@@ -51,7 +51,7 @@ property of the model, not of the transport (fixed), the draft device (fixed), o
 - **Chain serving: plain streaming, 48 tok/s.** Final, on all evidence.
 - `--stream-spec`, `--speculative`, `NKS_ASYNC_PIPELINE`: correct, merged, default OFF.
 - The honest re-test that could flip this: a **dense** target big enough to be
-  bandwidth-bound per token (the 70 B split, Sthambha Stage 2) — note the dense 32 B was
+  bandwidth-bound per token (the 70 B split, the inference runtime Stage 2) — note the dense 32 B was
   *not* enough (17.19 plain vs 8.59 spec, `dense-target-spec-test.md`), so the bar is higher
   than "dense".
 - **EAGLE-style drafting** (`eagle_hidden` capability + `--eagle-head/--eagle-base` already in

@@ -9,7 +9,7 @@
 
 ```
 $ python scripts/client.py --config scripts/cluster_localhost.yaml \
-                           --model-path ~/prithvi/training/prithvi-merged/prithvi-q8.gguf \
+                           --model-path <adjacent-project-path> \
                            --prompt "The capital of France is" --max-tokens 1
 
 [chain] 2 workers in config
@@ -109,7 +109,7 @@ python scripts/worker.py --port 5531 --sub-gguf /tmp/cuts/wlast_v2.gguf \
 # Walk the chain
 python scripts/client.py \
     --config scripts/cluster_localhost.yaml \
-    --model-path ~/prithvi/training/prithvi-merged/prithvi-q8.gguf \
+    --model-path <adjacent-project-path> \
     --prompt "The capital of France is" --max-tokens 1
 # Expected: TOPTOKS_CHAIN 12366
 ```

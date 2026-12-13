@@ -3,7 +3,7 @@ firewall keeps it OFF Prithvi's sensitive self.
 
 The federation's whole point: strangers add muscle, Prithvi's mind stays on Prithvi's machines.
 This proves both halves on one box (the stranger node is SIMULATED locally, addressed by the mesh IP
-10.42.0.1 — the realistic shape of a peer reached over WireGuard; a true cross-box run just needs a
+<mesh-addr> — the realistic shape of a peer reached over WireGuard; a true cross-box run just needs a
 second machine + that peer's coord in the roster):
 
   • PUBLIC model (min-tier stranger): the chain spans Prithvi's self slot AND the stranger's slot →
@@ -23,7 +23,7 @@ sys.path.insert(0, str(SCRIPTS)); sys.path.insert(0, str(SCRIPTS / "fabric"))
 DBIN = Path.home() / "llama.cpp" / "build" / "bin" / "llama-nakshatra-worker"
 PKG = Path.home() / ".nakshatra" / "packages" / "dsr1-llama8b"
 TOKENIZER = Path.home() / ".nakshatra" / "models" / "dsr1-llama8b" / "DeepSeek-R1-Distill-Llama-8B-Q4_K_M.gguf"
-MESH_IP = "10.42.0.1"          # this box's WireGuard mesh IP — the stranger node is reached here
+MESH_IP = "<mesh-addr>"          # this box's WireGuard mesh IP — the stranger node is reached here
 PUBLIC_MODEL = "public-test"   # min-tier stranger
 PRIVATE_MODEL = "prithvi-private"  # min-tier self
 WORKER_ENV = {"NAKSHATRA_TLS_REQUIRED": "false", "NAKSHATRA_AUTH_REQUIRED": "false",
@@ -47,7 +47,7 @@ def main():
     tmp = Path(tempfile.mkdtemp(prefix="nks-stranger-"))
     procs, stopped_live = [], False
     try:
-        # roster: Prithvi's self slot (loopback) + a STRANGER node on the mesh (10.42.0.1).
+        # roster: Prithvi's self slot (loopback) + a STRANGER node on the mesh (<mesh-addr>).
         peers = tmp / "peers.tsv"
         peers.write_text(
             f"pk-self\tprithvi-self\tme\tself\thome\t127.0.0.1:5560\n"

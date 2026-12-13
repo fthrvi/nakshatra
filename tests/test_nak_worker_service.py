@@ -25,7 +25,7 @@ def _worker_on_args(**overrides):
     values = {
         "model_id": "qwen", "package_url": "https://models.test/qwen",
         "package_pubkey": "cd" * 32, "pillar_url": "http://localhost",
-        "pillar_spki": None, "trusted_pillar_nets": "10.42.0.0/24",
+        "pillar_spki": None, "trusted_pillar_nets": "192.0.2.1/24",
         "listen_address": "0.0.0.0", "layers": "0-16", "port": 5530,
         "idle_unload_s": 600.0, "release_grace_s": 30.0,
         "warm_directives": "on", "mode": "first",
@@ -129,7 +129,7 @@ def test_nak_worker_on_writes_env_once_and_uses_verified_installer(tmp_path, mon
     assert 'MODEL_ID="qwen"' in first and 'PACKAGE_URL="https://models.test/qwen"' in first
     assert 'PILLAR_URL="https://pillar.test"' in first
     assert f'PILLAR_SPKI_SHA256="{"ab" * 32}"' in first
-    assert 'TRUSTED_PILLAR_NETS="10.42.0.0/24"' in first
+    assert 'TRUSTED_PILLAR_NETS="192.0.2.1/24"' in first
     assert 'LISTEN="0.0.0.0"' in first
     assert "MODE=first" in first and "LAYER_START=0" in first and "LAYER_END=16" in first
     assert "IDLE_UNLOAD_S=600" in first
@@ -938,11 +938,11 @@ def test_owner_lease_cli_never_prints_token_and_restarts_enabled_worker(
 
 
 @pytest.mark.parametrize(("url", "pin", "trusted"), [
-    ("https://pillar.test:7777", "AB" * 32, "10.42.0.0/24"),
+    ("https://pillar.test:7777", "AB" * 32, "192.0.2.1/24"),
     ("http://127.0.0.1:7777", "", ""),
     ("http://[::1]:7777", "", ""),
-    ("http://10.42.0.3:7777", "", "10.42.0.0/24"),
-    ("http://192.168.77.4:7777", "", "192.168.77.0/24"),
+    ("http://192.0.2.4:7777", "", "192.0.2.1/24"),
+    ("http://203.0.113.5:7777", "", "203.0.113.1/24"),
 ])
 def test_worker_launcher_accepts_pinned_https_or_trusted_http(url, pin, trusted):
     assert worker_service.validate_pillar_transport(url, pin, trusted) == (
@@ -951,11 +951,11 @@ def test_worker_launcher_accepts_pinned_https_or_trusted_http(url, pin, trusted)
 
 
 @pytest.mark.parametrize(("url", "pin", "trusted", "message"), [
-    ("https://pillar.test", "", "10.42.0.0/24", "requires PILLAR_SPKI_SHA256"),
-    ("https://pillar.test", "abc", "10.42.0.0/24", "64 hexadecimal"),
-    ("http://203.0.113.9:7777", "", "10.42.0.0/24", "outside loopback"),
-    ("http://pillar.test:7777", "", "10.42.0.0/24", "IP literal"),
-    ("ftp://10.42.0.3/file", "", "10.42.0.0/24", "http:// or https://"),
+    ("https://pillar.test", "", "192.0.2.1/24", "requires PILLAR_SPKI_SHA256"),
+    ("https://pillar.test", "abc", "192.0.2.1/24", "64 hexadecimal"),
+    ("http://203.0.113.9:7777", "", "192.0.2.1/24", "outside loopback"),
+    ("http://pillar.test:7777", "", "192.0.2.1/24", "IP literal"),
+    ("ftp://192.0.2.4/file", "", "192.0.2.1/24", "http:// or https://"),
 ])
 def test_worker_launcher_refuses_untrusted_pillar_transport(url, pin, trusted, message):
     with pytest.raises(worker_service.WorkerServiceError, match=message):
@@ -1027,4 +1027,4 @@ def test_worker_status_reports_build_and_unit_state(tmp_path, monkeypatch, capsy
                                  "https://user:pw@pillar.test", "https://pillar.test/#frag"])
 def test_pillar_url_must_be_a_bare_origin(url):
     with pytest.raises(worker_service.WorkerServiceError, match="bare origin"):
-        worker_service.validate_pillar_transport(url, "ab" * 32, "10.42.0.0/24")
+        worker_service.validate_pillar_transport(url, "ab" * 32, "192.0.2.1/24")

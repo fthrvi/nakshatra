@@ -279,7 +279,7 @@ def test_non_ascii_bearer_is_a_clean_401_not_a_crash():
 
 
 def test_a_late_heartbeat_does_not_restart_the_resume_window():
-    """Stale is jitter (a heartbeat a little late), not a lapse: on blackwell a Windows sentinel
+    """Stale is jitter (a heartbeat a little late), not a lapse: on worker_a a Windows sentinel
     with a 1 s counter sample landed in the stale band every beat and never accrued resume time."""
     clock = {"t": 0.0}
     cfg = worker.OwnerLeaseConfig(port=5571, token="t" * 64, ttl_s=6.0, resume_s=30.0) \

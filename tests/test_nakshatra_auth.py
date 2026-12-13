@@ -96,7 +96,7 @@ def test_build_signed_envelope_produces_valid_header():
 
 def _make_self_signed_cert_der(return_key=False):
     """Build a tiny self-signed cert in-memory so we don't need the
-    Sthambha repo for a fixture."""
+    the inference runtime repo for a fixture."""
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.hazmat.primitives.asymmetric import rsa

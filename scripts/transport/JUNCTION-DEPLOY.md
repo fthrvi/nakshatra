@@ -4,7 +4,7 @@ The admission-gated multi-tenant operator junction (`junction.py`): a blind rend
 (`relay.py` `RendezvousRelay`, pairs by `rendezvous_id`, forwards ciphertext, **never IP-routes**) with
 a **default-deny admission door** in front. This is what makes the Nakshatra network safe for a *second
 operator* to connect at the web — and because it never IP-routes, the per-operator-overlay /
-`10.42.0.0/24` address-collision problem (the audit 🔴) does not exist here at all.
+`192.0.2.10/24` address-collision problem (the audit 🔴) does not exist here at all.
 
 ## Live deployment (2026-06-15) — Vultr VPS `45.63.109.137`
 Additive service; does NOT touch `wg-egress` / PNL / the home mesh.
@@ -17,7 +17,7 @@ Environment: NAKSHATRA_ADMISSION_DIR=/opt/nakshatra-junction  NAKSHATRA_JUNCTION
 - **admission roster** = `/opt/nakshatra-junction/peers.tsv` (operator-curated; PUBLIC keys + tiers +
   tenant, no secrets). A peer NOT listed → **default-deny** (verified live: an unlisted operator's
   connection is closed, logged `JUNCTION deny: peer not in admission registry`).
-- **verify ready:** `NAKSHATRA_JUNCTION_PORT=9778 python3 trisul/infra/nakshatra-junction/readiness_check.py`
+- **verify ready:** `NAKSHATRA_JUNCTION_PORT=9778 python3 <adjacent-project-path>`
   → all 6 invariants green = **READY for a 2nd operator**.
 
 ## How an operator connects (peer side)

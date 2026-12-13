@@ -5,7 +5,7 @@ def redact_paths(text: str) -> str:
         return ""
     
     # Pattern to match home directory paths with username
-    # Matches /home/username or /Users/username where username is non-empty
+    # Matches ~ or /Users/username where username is non-empty
     # Uses negative lookahead to avoid matching already redacted paths
     pattern = r'(/(?:home|Users)/)(?!«redacted:user»/)([^/\n]+)(?=/)'
     

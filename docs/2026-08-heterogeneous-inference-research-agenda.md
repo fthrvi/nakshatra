@@ -7,9 +7,9 @@ our own doctrine is now stale or was never properly controlled, and sets a layer
 pre-registered success bars.
 
 **Status:** working agenda, 2026-08-01. Supersedes the "next levers" list in
-`trisul/plans/2026-06-10-post-spec-decode-next-levers.md`.
+`<adjacent-project-path>`.
 **Fleet under study:** hub (RX 7900 XT gfx1100 20 GB + RX 9070 XT gfx1201 16 GB, 128 GB DDR,
-ROCm 7.2), ijru (RTX 3060 12 GB, CUDA 12.4, relocated to a second residential site 2026-08-01),
+ROCm 7.2), worker-b (RTX 3060 12 GB, CUDA 12.4, relocated to a second residential site 2026-08-01),
 four Macs (Metal / MoltenVK), Raspberry Pi, Intel boxes. One user, batch 1, always.
 
 ---
@@ -55,7 +55,7 @@ the default in llama.cpp's new router mode, evicts exactly the tenant we must ne
 | # | Claim tested | Result | Mechanism | Source |
 |---|---|---|---|---|
 | N1 | Stock llama.cpp will load a sub-GGUF | Hard fail, 0 tokens: `missing tensor 'output_norm.weight'` | Loader requires the full arch tensor manifest; no metadata path declares "this is a slice" | `paper-draft.md` §4.1 |
-| N2 | Eliminating a client-relay hop (worker→worker push) speeds the chain | Slower at both scales: 0.21→0.19 tok/s (4-machine 70B), 1.51→1.37 (2-worker toy). Pre-registered bar ≥25% unmet | 16 KB/token/hop; ~80 KB/token over five hops ≈ 400 KB/s. Removing a hop removes ~nothing | `trisul/research/bastola-compute-not-the-wire-2026.md` §5.2 |
+| N2 | Eliminating a client-relay hop (worker→worker push) speeds the chain | Slower at both scales: 0.21→0.19 tok/s (4-machine 70B), 1.51→1.37 (2-worker toy). Pre-registered bar ≥25% unmet | 16 KB/token/hop; ~80 KB/token over five hops ≈ 400 KB/s. Removing a hop removes ~nothing | `<adjacent-project-path>` §5.2 |
 | N3 | MoE splits cross-machine like dense models do | 4.17 tok/s, zero transport errors, output collapsed to repetition ("redirection redirection…") | Hypothesised: FP drift across heterogeneous nodes flips discrete top-k expert gating — a categorical error the residual stream cannot absorb. **Gating-flip instrumentation still unrun** | `bastola-…` §5.3.1; commit `2108b71` |
 | N4 | Metal beats CPU on MoE stages | Inverted: Metal 117/116 ms vs CPU 53/31 ms per step | ~3 B of 30 B active per token; Metal kernel-dispatch overhead does not amortise over so small a footprint | `bastola-…` §5.3.2 |
 | N5 | temp 0 + `-ngl 99` is deterministic | Divergent tokens from the *first* token, identical args | FP non-associativity + atomic ordering in parallel reductions; divergence is in the logits, upstream of sampling | `bastola-…` §5.3.3 |
@@ -64,7 +64,7 @@ the default in llama.cpp's new router mode, evicts exactly the tenant we must ne
 | N8 | A dense target rescues speculation | Falsified on dense 32B: plain 17.19 vs spec 8.59 tok/s — even though spec used 23 chain round trips for 64 tokens (vs 64) and 35% less worker time | The chain-side economics work; the *client-side* draft cost ~50 ms/proposal is the loss. Target size does not fix a slow draft | `findings/dense-target-spec-test.md` |
 | N9 | Async pipelining pays once there is real WAN RTT to hide | Falsified with both preconditions met (GPU draft, ~181 ms link): plain 4.52, sequential spec 4.32, **async 4.08 tok/s at 14× client CPU** | Pipelining hides the *far stage's compute*, not RTT. Far stage = 11 ms. The precondition was misstated from the start | `findings/async-pipeline-wan-verdict.md` |
 | N10 | EAGLE-3 heads are a config away | Training failed: `head_step{500..2000}.pt` exist; log ends at step 6800 with `acc0_avg200=0.000` | Head learned nothing. EAGLE here is a training project, not an experiment | `findings/k-sweep-and-eagle-check.md` |
-| N11 | Engine rebase b8445→b9992 gave 10× | Self-corrected to perf-neutral: 10.23 vs 10.24 tok/s at matched clocks; ~104 vs ~106 at `auto` | The 10× was a clock-state confound (`power_dpm_force_performance_level`). The durable finding is the confound | commit `59d35e4f`; `trisul/infra/nakshatra-vulkan/ab-engine-bench.sh` |
+| N11 | Engine rebase b8445→b9992 gave 10× | Self-corrected to perf-neutral: 10.23 vs 10.24 tok/s at matched clocks; ~104 vs ~106 at `auto` | The 10× was a clock-state confound (`power_dpm_force_performance_level`). The durable finding is the confound | commit `59d35e4f`; `<adjacent-project-path>` |
 
 Two additional results are negatives about *us* rather than about techniques, and belong in the
 same register. Phase 0b showed that setting `cb_eval` forces a scheduler synchronise that breaks
@@ -93,7 +93,7 @@ This section is deliberately unflattering. Nothing here is defended.
 
 **3.1 "llama.cpp is the engine" is true as doctrine and false as practice for the workload that
 matters.** The production path sets `PRITHVI_INFERENCE_BACKEND=ollama` and serves `prithvi:latest`
-through ollama. Our own fork at `/home/prithvi/llama.cpp` (b9992) already compiles
+through ollama. Our own fork at `$HOME/llama.cpp` (b9992) already compiles
 `draft-eagle3`, `draft-mtp`, `ngram-mod`, `--spec-draft-p-min`, `--cache-reuse`,
 `--slot-save-path`, and `-ot/-cmoe/-ncmoe`. None of it is reachable from the thing the system
 exists to serve. Compounding: `zz-keepalive.conf` sets `OLLAMA_KEEP_ALIVE=60s`, overriding a 30m
@@ -104,7 +104,7 @@ contaminated by that. The one-line keepalive fix is independent of any engine mi
 not wait for it.
 
 **3.2 The speculative-decoding record contains a genuine methodology hole, and one previous
-reading of it was arithmetically wrong.** `trisul/research/spec_decode_results.tsv` has **one**
+reading of it was arithmetically wrong.** `<adjacent-project-path>` has **one**
 baseline row (`ALL baseline 53.93`) compared against three per-class speculative arms. The
 headline "2.74× on factual" is therefore *spec-on-factual over baseline-on-everything*. There is
 no per-class control. That must be re-run before the number is published again. Separately: no row
@@ -117,8 +117,8 @@ streaming's 64.22).
 
 **3.3 The route-vs-split ratios are entangled with at least three uncontrolled variables.** The
 progression 2.08× (CPU era) → 24.2× (Vulkan era) mixes a change of local backend, a change of GPU
-clock state, and a change of ijru's physical site. The 18–24× figures live in
-`trisul/experiments/crossbox/results/` and are **not reproduced in `nakshatra/docs/`**; the
+clock state, and a change of worker-b's physical site. The 18–24× figures live in
+`<adjacent-project-path>` and are **not reproduced in `nakshatra/docs/`**; the
 documented in-repo numbers are 10.5× (51.16 → 4.85 tok/s, `findings/site-move-natural-experiment.md`)
 and 2.2× for the CUDA rebuild. Until the crossbox JSONs are re-derived under matched clocks and a
 single link, the paper should quote **10.5×** and describe it as the site-move natural experiment
@@ -220,7 +220,7 @@ TTFT no worse than ollama. **Do not adopt llama.cpp router mode** — its LRU ev
 
 **E2 — Prefix-cache ordering in the turn builder.**
 *Hypothesis:* the invariant identity block currently sits *behind* volatile felt-context
-(`prithvi/neuron-net/mind/prithvi.py:1130` assembles one system message containing timestamp,
+(`<adjacent-project-path>` assembles one system message containing timestamp,
 mood, presence and mesh events), so the cacheable prefix is ~zero bytes.
 *Experiment:* reorder — invariant character block first and frozen, tool definitions next, volatile
 context as the last system message. Measure `cache_hit` from llama-server logs across 50 real turns.
@@ -257,7 +257,7 @@ never run over a real link) keeps the model **whole** on both sides and sends on
 chunks, so cost scales with one RTT per *round* rather than RTT × decode steps. This is the only
 mechanism that converts a WAN link from a per-token cost into a per-chunk cost, and it is
 doctrine-preserving — no weights or layers cross the link.
-*Experiment:* local draft on hub, whole verifier on ijru at ~171 ms relayed; same prompt and
+*Experiment:* local draft on hub, whole verifier on worker-b at ~171 ms relayed; same prompt and
 96-token budget as the split-chain runs.
 *Bar (pre-registered):* **>4.85 tok/s** beats today's split; **>15 tok/s** makes it the answer for
 a remote node outright. A failure here is as informative as N9.
@@ -268,7 +268,7 @@ a remote node outright. A failure here is as informative as N9.
 vs 170.9 ms / 25.0 ms relayed) is stable enough to carry the WireGuard peer, and 6.0× lower RTT is
 worth more than every scheduler change on this list.
 *Experiment:* repoint the peer endpoint with `PersistentKeepalive` and a **timed automatic revert**
-— ijru is now at a site nobody can walk to.
+— worker-b is now at a site nobody can walk to.
 *Bar:* 1 h of sustained chain traffic with zero re-handshakes, and split-chain throughput ≥20 tok/s
 (from 4.85). Supervised change only.
 *Hardware:* home fleet + second site.
@@ -364,7 +364,7 @@ The agenda is worthless if the measurement plane keeps lying. Four items, none o
 `backend="llamacpp-cpu-patched"`, `model_content_hash=0…0`, `kv_cache_tokens_free=256`. The honest
 `actual_backend` — which correctly downgrades a declared `cuda` to `cpu` when the daemon offloaded
 0 layers — is computed ~1 900 lines later and never reaches the RPC. This bug class already cost
-the project its largest single win: ijru's worker was built `GGML_CUDA=OFF` and its 3060 idled,
+the project its largest single win: worker-b's worker was built `GGML_CUDA=OFF` and its 3060 idled,
 found by hand-comparing per-step ms (10 vs 123), not by the diagnostic built for it; the rebuild
 was worth 22.81 → 51.16 tok/s.
 
@@ -391,7 +391,7 @@ measuring: assert `power_dpm_force_performance_level` on all participating cards
 confound has eaten two benchmarks, N11 being one); assert the drafter is not co-resident with a
 worker slice (worth 2–3.6×, `findings/three-card-matrix.md`); record the engine commit on *every*
 node (two nodes on different commits is normal here); emit a **per-class** baseline arm (§3.2); and
-record whether the agent was paused. The harness at `trisul/research/spec_decode_bench.sh` is the
+record whether the agent was paused. The harness at `<adjacent-project-path>` is the
 base to extend.
 
 ---
@@ -409,7 +409,7 @@ base to extend.
   rejected.
 - **Cross-fleet KV cache sharing.** KV layout is a function of engine × quantisation × attention
   implementation; GGUF/llama.cpp, vLLM paged FP8, and MLX caches are mutually unintelligible.
-  Design Sthambha for node-local cache, permanently, rather than against that constraint.
+  Design the inference runtime for node-local cache, permanently, rather than against that constraint.
 - **Activation compression (TAH-Quant and relatives).** We are latency-bound, not bandwidth-bound:
   16 KB/token/hop is ~400 KB/s at 5 tok/s. There is nothing to compress.
 - **Async pipelining, in any regime.** Closed by N9 with both preconditions met. The code stays
@@ -453,7 +453,7 @@ change strands a box at a site nobody can reach.
 **Requires operator decision:** E1 (medium risk — touches his live anchor and re-opens template and
 quant choices that can silently change his voice).
 
-**GX10 (128 GB unified, owned, incoming):** the registrar claims it "joins the pool the moment it
+**worker-i (128 GB unified, owned, incoming):** the registrar claims it "joins the pool the moment it
 runs" — but `registrar.py` does `sys.path.insert(...)` on a hardcoded nakshatra checkout path,
 contradicting `nks_capacity.py`'s stated zero-dependency design. That inconsistency has already
 duplicated the Ed25519 canonical-string signing scheme across three files. Fix before the box

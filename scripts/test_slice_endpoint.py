@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sthambha planner Step 4 — worker /slice endpoint integration test.
+"""the inference runtime planner Step 4 — worker /slice endpoint integration test.
 
 Tests the HTTP orchestration we added to worker.py's FileServerHandler:
   - POST /slice spawns a subprocess and returns 202 + task_id

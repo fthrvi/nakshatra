@@ -857,7 +857,7 @@ func TestPreferredDirectDialAddresses(t *testing.T) {
 	input := []multiaddr.Multiaddr{
 		multiaddr.StringCast("/ip4/8.8.8.8/tcp/1"),
 		multiaddr.StringCast("/ip6/2606:4700:4700::1111/tcp/1"),
-		multiaddr.StringCast("/ip4/192.168.1.20/tcp/1"),
+		multiaddr.StringCast("/ip4/203.0.113.21/tcp/1"),
 		multiaddr.StringCast("/ip6/fd00::20/tcp/1"),
 		multiaddr.StringCast("/ip4/127.0.0.1/tcp/1"),
 		multiaddr.StringCast("/ip4/169.254.1.2/tcp/1"),
@@ -866,7 +866,7 @@ func TestPreferredDirectDialAddresses(t *testing.T) {
 	}
 	got := preferredDirectDialAddrs(input)
 	want := []string{
-		"/ip4/192.168.1.20/tcp/1",
+		"/ip4/203.0.113.21/tcp/1",
 		"/ip6/fd00::20/tcp/1",
 		"/ip6/2606:4700:4700::1111/tcp/1",
 		"/ip4/8.8.8.8/tcp/1",
@@ -927,7 +927,7 @@ func TestOutboundDialPolicy(t *testing.T) {
 		}
 	}
 	for _, addr := range []string{
-		"/ip4/192.168.1.10/tcp/1",
+		"/ip4/203.0.113.11/tcp/1",
 		"/ip6/fd00::10/tcp/1",
 		"/ip4/8.8.8.8/tcp/1",
 		"/ip6/2606:4700:4700::1111/tcp/1",

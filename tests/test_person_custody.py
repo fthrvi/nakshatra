@@ -373,12 +373,12 @@ def test_address_split_helpers_preserve_the_old_encoded_bytes(monkeypatch):
     person = private.public_key().public_bytes_raw().hex()
     unsigned = joincode.build_unsigned_address(
         person, "45" * 32, peers, days=30, now=123,
-        from_name="Biswa", release=release)
+        from_name="the operator", release=release)
     expected = joincode.attach_address_signature(
         unsigned, private.sign(joincode._canon(unsigned)))
     actual = joincode.encode_address(
         private, "45" * 32, peers, days=30, now=123,
-        from_name="Biswa", release=release)
+        from_name="the operator", release=release)
     assert actual == expected
 
 
@@ -624,7 +624,7 @@ def test_broker_address_on_batches_code_and_control_into_one_enqueue(
         monkeypatch.setattr(nak, "call", fake_call)
         monkeypatch.setattr(nak, "_release_for_invite",
                             lambda *_args: (release, "install {CODE}"))
-        assert nak.main(["address", "on", "--name", "Biswa"]) == 0
+        assert nak.main(["address", "on", "--name", "the operator"]) == 0
         assert len(broker.enqueues) == 1 and broker.sign_calls == 1
         assert len(broker.enqueues[0]["exact_content"]["items"]) == 2
         assert calls[-1]["op"] == "register_address"

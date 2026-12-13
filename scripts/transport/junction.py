@@ -3,7 +3,7 @@ junction — the admission-gated Nakshatra operator junction (multi-tenant).
 
 The blind byte-forwarder already exists (`relay.py` `RendezvousRelay`: pairs two sockets by
 `rendezvous_id`, forwards raw bytes, NEVER IP-routes). That alone makes the junction multi-tenant-safe
-at L3 — there is no shared routing table, so the "every operator on 10.42.0.0/24" address-collision
+at L3 — there is no shared routing table, so the "every operator on <mesh-addr>/24" address-collision
 (the audit's 🔴) cannot happen: a peer reaches ONLY the partner it was paired with, end-to-end
 encrypted (the relay sees ciphertext). What `RendezvousRelay` lacks is a DOOR POLICY: it pairs anyone.
 

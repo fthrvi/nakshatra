@@ -23,7 +23,7 @@ class WorkerServiceError(RuntimeError):
     pass
 
 
-DEFAULT_TRUSTED_PILLAR_NETS = "10.42.0.0/24"
+DEFAULT_TRUSTED_PILLAR_NETS = "<mesh-addr>/24"
 _SPKI_RE = re.compile(r"[0-9a-fA-F]{64}")
 _PAID_ENV_NAMES = (
     "NAKSHATRA_PAID_ADMISSION",

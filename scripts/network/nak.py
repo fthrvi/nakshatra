@@ -4165,7 +4165,7 @@ def main(argv=None, *, http_post=None, http_get=None) -> int:
     q.add_argument("--pillar-url")
     q.add_argument("--pillar-spki",
                    help="pillar TLS public-key SHA-256 pin (required for https://)")
-    q.add_argument("--trusted-pillar-nets", default="10.42.0.0/24",
+    q.add_argument("--trusted-pillar-nets", default="<mesh-addr>/24",
                    help="comma-separated encrypted-overlay CIDRs allowed for http:// pillars")
     q.add_argument("--listen-address", default="[::]",
                    help="gRPC bind address (default: [::]; use 127.0.0.1 for sidecar-only access)")

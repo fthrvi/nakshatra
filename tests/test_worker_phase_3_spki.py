@@ -223,7 +223,7 @@ def test_3_7_resolver_parses_real_sthambha_peers_projection_shape():
     that one runs in the sthambha test suite. This one is the
     nakshatra-side regression guard for the same wire contract.
     """
-    # Shape mirrors sthambha/sthambha/server.py:870 (the /peers handler
+# Shape mirrors <adjacent-project-path> (the /peers handler
     # post-Phase-1.5). Trimmed to the fields the resolver actually
     # consumes — the rest is operator-visible noise.
     sthambha_projection_shape = {

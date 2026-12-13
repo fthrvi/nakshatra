@@ -15,7 +15,7 @@ from pathlib import Path
 
 import llama_cpp as ll
 
-MODEL = "/Users/operator/models/qwen3-draft/Qwen3-1.7B-Q4_K_M.gguf"
+MODEL = "~/models/qwen3-draft/Qwen3-1.7B-Q4_K_M.gguf"
 
 # Minimal ggml_tensor mirror — only the fields we need to read (name, type, ne, data).
 # Layout matches ggml.h as of llama.cpp recent (build 8142). Brittle to upstream

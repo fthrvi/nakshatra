@@ -40,14 +40,14 @@ References below use `path:line` against the upstream Petals tree as cloned into
 
 **Nakshatra is a distributed inference engine.** It runs a single large model split across multiple heterogeneous workers (NVIDIA, AMD, Apple Silicon, CPU) and serves token generation. That is the entirety of its scope.
 
-**Prithvi is a separate project** — a coordination and economic layer (peer marketplace, payments, reputation, scheduling). Prithvi is **out of scope for this document and out of scope for Nakshatra v0.1**.
+**the agent harness is a separate project** — a coordination and economic layer (peer marketplace, payments, reputation, scheduling). the agent harness is **out of scope for this document and out of scope for Nakshatra v0.1**.
 
 The two projects are independent:
 
-- Nakshatra runs perfectly well with no Prithvi at all. A single operator with a private cluster (a research lab, a self-hosted deployment, a closed pilot) uses Nakshatra directly via static configuration.
-- Prithvi can integrate Nakshatra as one of several inference backends. It can equally integrate Petals, vLLM, or any other engine. Prithvi's value is the coordination layer; the inference engine is pluggable.
+- Nakshatra runs perfectly well with no the agent harness at all. A single operator with a private cluster (a research lab, a self-hosted deployment, a closed pilot) uses Nakshatra directly via static configuration.
+- the agent harness can integrate Nakshatra as one of several inference backends. It can equally integrate Petals, vLLM, or any other engine. the agent harness's value is the coordination layer; the inference engine is pluggable.
 
-Concretely, this means: do not import Prithvi concerns (peer reputation, payment, adversarial workers, on-chain attestation) into Nakshatra's core APIs. Nakshatra's contract is "given this set of workers and this model, generate tokens." Trust assumptions for v0.1 are addressed in §5 below; they do not require Prithvi.
+Concretely, this means: do not import the agent harness concerns (peer reputation, payment, adversarial workers, on-chain attestation) into Nakshatra's core APIs. Nakshatra's contract is "given this set of workers and this model, generate tokens." Trust assumptions for v0.1 are addressed in §5 below; they do not require the agent harness.
 
 ---
 
@@ -386,15 +386,15 @@ The design target for v0.1 is a private network of known operators: a research g
 
 This assumption simplifies a great deal. We do not need to verify computation, sign activations, or police peer behaviour in v0.1.
 
-For later versions, when Nakshatra is integrated with Prithvi or otherwise exposed to mutually-untrusting workers, the relevant techniques and their realistic costs:
+For later versions, when Nakshatra is integrated with the agent harness or otherwise exposed to mutually-untrusting workers, the relevant techniques and their realistic costs:
 
 - **Redundant compute.** Run the same layer span on N workers; compare outputs bytewise (or within a numerical tolerance band). Cheap to implement, costs N× compute per verified token. Practical for spot-checking; expensive as a default. This works *because* transformer activations are deterministic for the same input weights and dtype settings — bitwise reproducibility is feasible if all replicas use the same kernel and dtype, and numerical reproducibility within ε is feasible in general. This determinism is the property that makes redundant-compute verification cheap relative to the alternatives below.
 - **Spot-check verification.** Sample some fraction (e.g. 1%) of generation steps and re-run them on trusted infrastructure. Catches systematic cheating with low overhead; misses single-token attacks. Pairs well with reputation slashing.
-- **Reputation-based slashing.** Workers stake collateral; bad outputs (caught by spot-check or redundant compute) trigger forfeiture. This is a Prithvi-layer concern, not a Nakshatra concern. When integrated with Prithvi, Nakshatra exposes the verification hooks and Prithvi handles the economics.
+- **Reputation-based slashing.** Workers stake collateral; bad outputs (caught by spot-check or redundant compute) trigger forfeiture. This is a the agent harness-layer concern, not a Nakshatra concern. When integrated with the agent harness, Nakshatra exposes the verification hooks and the agent harness handles the economics.
 - **TEE-based attestation.** Run worker compute inside a trusted execution environment (NVIDIA Confidential Compute on H100, AMD SEV-SNP / MI300 attestation). Strong guarantee, but **only available on H100-class NVIDIA and MI300-class AMD** — not on consumer hardware, not on Apple Silicon, not on any of the AMD GPUs Nakshatra targets in v0.1-v0.3. So TEEs are not a viable verification primitive for the target hardware tier.
 - **zkML.** Generate zero-knowledge proofs of correct inference. Currently 1000–10000× slowdown for transformer inference; not practical today. Watch the research; do not block on it.
 
-The realistic v1.0+ verification stack is **redundant compute + spot-check + Prithvi reputation slashing**, in that order, with TEEs as an opt-in for operators with H100/MI300 hardware. v0.1 implements none of this.
+The realistic v1.0+ verification stack is **redundant compute + spot-check + the agent harness reputation slashing**, in that order, with TEEs as an opt-in for operators with H100/MI300 hardware. v0.1 implements none of this.
 
 ---
 
@@ -487,13 +487,13 @@ hidden_size: 4096
 num_blocks: 32
 workers:
   - id: imac-lab-01
-    address: 100.64.0.11
+    address: 198.51.100.10
     port: 5555
     blocks: [0, 16]      # half-open interval [start, end)
     backend: llamacpp
     quant: Q4_K_M
   - id: imac-lab-02
-    address: 100.64.0.12
+    address: 198.51.100.10
     port: 5555
     blocks: [16, 32]
     backend: llamacpp

@@ -15,7 +15,7 @@ Two physically different machines over a shared tailnet:
 | Node | Machine | Layers | Role |
 |---|---|---|---|
 | A | this box — Linux / x86 / ROCm box (CPU mode) | `[0, 8)` | first (embeddings) |
-| B | **Mac4** — macOS / Intel x86 (CPU mode) | `[8, 16)` | last (lm_head) |
+| B | **worker-h** — macOS / Intel x86 (CPU mode) | `[8, 16)` | last (lm_head) |
 
 Model: `accept-1b` (Llama-3.2-1B Q4, tied embeddings). Every layer of the stack
 ran for real, not stubbed:
@@ -24,7 +24,7 @@ ran for real, not stubbed:
    published **signed** `NakshatraListing`s; discovery queried → verified → ranked
    by measured Fᵢ → **pinned** both Ed25519 keys (pins matched the advertised
    keys).
-2. **Self-provision (P2, over the wire).** Node B (Mac4) had no slice. It fetched
+2. **Self-provision (P2, over the wire).** Node B (worker-h) had no slice. It fetched
    its `[8,16)` fragments from the signed package over the tailnet via
    `worker.py --package-url` — 11 fragments, **each SHA-256-verified**, assembled
    into a loader-ready sub-GGUF. (Including `token_embd` for the tied output —
@@ -47,7 +47,7 @@ not**:
 | | continuation after "The capital of France is" |
 |---|---|
 | single-machine / single-box reference | `Paris. The Eiffel Tower is` |
-| **cross-machine (A=Linux, B=Mac4)** | `Paris. The capital of France is Paris` |
+| **cross-machine (A=Linux, B=worker-h)** | `Paris. The capital of France is Paris` |
 
 It diverges at token 4 (`Eiffel` vs `capital`). Crucially:
 
@@ -66,13 +66,13 @@ fingerprint on both:
 
 ```
 PRITHVI (Linux x86)  →  0c56d05dbc19…   ┐
-MAC4    (Intel x86)  →  0c56d05dbc19…   ┘  same fingerprint ⇒ SAME drift class
+worker-h    (Intel x86)  →  0c56d05dbc19…   ┘  same fingerprint ⇒ SAME drift class
 ```
 
 So the two machines' base CPU numerics **agree perfectly** — Linux-vs-Mac x86 is
 *not* an inherent incompatibility. The chain divergence above is therefore **not**
 a hardware-vendor effect; it traces to the **split path**: the two nakshatra
-daemons were **different builds** (this box's HIP-configured llama.cpp vs Mac4's
+daemons were **different builds** (this box's HIP-configured llama.cpp vs worker-h's
 Metal-configured one, compiled by different toolchains). Evidence: same-build
 daemons agree (the **single-box** chain matched the reference exactly),
 different-build daemons drift (the **cross-machine** chain did not).
@@ -125,7 +125,7 @@ make class a first-class scheduling + recovery constraint.
 
 ## 5. What this run did NOT prove (the connectivity ceiling)
 
-The data plane reached Mac4 **because Tailscale provided NAT traversal** on a
+The data plane reached worker-h **because Tailscale provided NAT traversal** on a
 shared tailnet. It did **not** test connectivity between strangers on *different*
 networks. Discovery already crosses that boundary (Nostr is public); the **data
 plane** does not yet. That is the separate **sovereign cross-network transport**
@@ -140,8 +140,8 @@ listing (building block: the Pillar's Mode-B WireGuard peering). See the v1.0 do
 | Discover → pin → self-provision → negotiate → forward → token, cross-machine | ✅ proven, real binaries, 2 machines, 2 OSes |
 | §10 first-token parity, cross-machine | ✅ `id=12366 ' Paris'` |
 | Bit-identical multi-token, cross-vendor | ⚠️ drifts when the **engine builds differ**; the gauge shows the *same* engine is bit-identical across Linux/Mac x86 (finding §2a) |
-| Drift-class gauge, cross-machine | ✅ proven — this box & Mac4 fingerprint **identical** on the same engine; the tool correctly isolates build-induced drift |
-| P2 self-provision over the network | ✅ Mac4 fetched + verified its slice over the tailnet |
+| Drift-class gauge, cross-machine | ✅ proven — this box & worker-h fingerprint **identical** on the same engine; the tool correctly isolates build-induced drift |
+| P2 self-provision over the network | ✅ worker-h fetched + verified its slice over the tailnet |
 | Nostr discovery on a real relay | ✅ tailnet relay; public relays blocked by box egress firewall |
 | Cross-*network* (different tailnets) data plane | ⏳ not built — sovereign transport is the next build |
 

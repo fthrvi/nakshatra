@@ -91,7 +91,7 @@ In dry-run, a `Summon`/`Reap` action is logged as `[reconcile] [dry-run] would s
 <model> (<reason>)` and returned unexecuted — the backend is never called, so `FakeBackend`
 tests can assert `backend.calls == []` and real-controller tests can assert
 `controller.started == controller.stopped == 0`. This matters here specifically because a
-wrong reap on the live `nakshatra-unconscious` serve tears down Prithvi's `think_deeper`
+wrong reap on the live `nakshatra-unconscious` serve tears down the agent harness's `think_deeper`
 reasoner mid-window; a wrong summon on a borrowed node squats someone else's GPU. Both are
 one bad yaml line away without a dry-run default, so the loop is built to require an
 explicit, deliberate step (`--apply` / the env var) before it's allowed to touch anything.

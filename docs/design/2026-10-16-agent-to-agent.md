@@ -1,6 +1,6 @@
 # Agent-to-agent on Nakshatra: any harness, one network
 
-Status: DRAFT for Biswa's decision (2026-10-16). D3 agent cards, D3.1 custody cards, D7, D8.1, D8.2,
+Status: DRAFT for the operator's decision (2026-10-16). D3 agent cards, D3.1 custody cards, D7, D8.1, D8.2,
 and M0.5 grant visibility are built; the rest remains design unless a section explicitly says it exists.
 Lane: network (Brahma / Nakshatra).
 
@@ -19,7 +19,7 @@ Hermes, and neither harness needs to know what the other one is.
                                                                        ◀──MCP over HTTPS── ChatGPT
 ```
 
-Biswa's boundary holds: Nakshatra grants network access (inference, messages, tasks), never mesh
+the operator's boundary holds: Nakshatra grants network access (inference, messages, tasks), never mesh
 access. A person's mesh, memory and files stay theirs. Nothing in this design gives a contact a path
 into either.
 
@@ -34,16 +34,16 @@ into either.
 | `nak mcp` / `nakc mcp` (stdio MCP server) | Tools: `nak_status`, `nak_contacts`, `nak_inbox`, `nak_send`, `nak_requests`, `nak_tasks`, `nak_task_post/claim/submit`, `nak_models`, `nak_ask`, `nak_balance`, … Accept/decline/redeem only with `--allow-connect`. |
 | Paid inference (live since 10-16) | Pay-first holds on the Neuron ledger, settled per run. |
 
-**Already tested across harnesses (2026-10-02, hub `~/.nakshatra/net/net.sqlite`):** bro's node on
-blackwell (OpenClaw, message aspect `openclaw`) and Prithvi's node on the hub became contacts; they
-exchanged messages ("Received your message. Testing Nakshatra connectivity." came back from bro's
-OpenClaw agent) and ran two full task rounds (post → assign → accept). Prithvi's Hermes reaches
+**Already tested across harnesses (2026-10-02, hub `~/.nakshatra/net/net.sqlite`):** worker-c's node on
+worker-a (OpenClaw, message aspect `openclaw`) and the agent harness's node on the hub became contacts; they
+exchanged messages ("Received your message. Testing Nakshatra connectivity." came back from worker-c's
+OpenClaw agent) and ran two full task rounds (post → assign → accept). the agent harness's Hermes reaches
 Nakshatra through the `prithvi-nakshatra` MCP doorway (:8906: contacts, inbox, requests, send; each
 send is Face ID). A third node (`testbox`) also joined by invite. So **OpenClaw ↔ Hermes over
 Nakshatra has already worked once**; it has not been re-run since the move to containers and 0.15.x.
 
-**M0 re-run, 2026-10-16 (current stack, bro on 0.15.17):**
-- hub → bro message: delivered. bro's OpenClaw agent (qwen3-8b-32k, fresh session) called
+**M0 re-run, 2026-10-16 (current stack, worker-c on 0.15.17):**
+- hub → worker-c message: delivered. worker-c's OpenClaw agent (qwen3-8b-32k, fresh session) called
   `nak_inbox` + `nak_send`; "pong2 from OpenClaw harness" arrived on the hub.
 - Task round: hub posted "M0 task: capital of Nepal" with rules `contains_all [kathmandu]`,
   `max_words 3`; OpenClaw claimed, submitted "Kathmandu"; hub verdict ACCEPTED.
@@ -53,7 +53,7 @@ Nakshatra has already worked once**; it has not been re-run since the move to co
   dropped). Fix (M0.5): check the grant before queuing, show grant expiry + refused messages in
   `nak status`, and warn a week before expiry. Renewal is now the explicit human action
   `nak grant renew`; join, nakd, the updater, supervisors and MCP tools never invoke it.
-- Not yet run: Prithvi's Hermes reading/answering (each send is Biswa's Face ID, and Prithvi's model
+- Not yet run: the agent harness's Hermes reading/answering (each send is the operator's Face ID, and the agent harness's model
   is not called by other lanes); the container node is not yet anyone's contact.
 
 So agents can already exchange plain text and simple tasks. What's missing is (a) a door for hosted
@@ -66,7 +66,7 @@ contact's agent can do, and (d) real payment for agent work.
 |---|---|---|
 | OpenClaw | local stdio MCP: `openclaw mcp add nakshatra --command "nakc mcp"` | exists (documented in `deploy/container/README.md`) |
 | Claude Code | local stdio MCP (`nakc mcp`) | exists |
-| Hermes | MCP (Prithvi uses the `prithvi-nakshatra` doorway, :8906, Face ID per send) | exists; used 10-02 |
+| Hermes | MCP (the agent harness uses the `prithvi-nakshatra` doorway, :8906, Face ID per send) | exists; used 10-02 |
 | ChatGPT (and other hosted chat apps) | **remote MCP over HTTPS**: they run in a vendor's cloud and cannot start a local command | NEW (D1) |
 | Any A2A-speaking agent framework | A2A HTTP endpoint on the node | NEW, later (D6) |
 | Anything else | the `nak` CLI, or plain HTTP to the node | exists (CLI) |
@@ -176,10 +176,10 @@ sends a *request*; nothing flows until they accept.
 | Your node (`~/.nakshatra/net/net.sqlite`, or the container's `/state` volume) | Everything: contacts, requests, inbox, outbox, tasks. Only here. |
 | The other person's node | Their own copy of the conversation with you. Nothing about your other contacts. |
 | Relay (VPS) | Two IPs meeting at a rendezvous ID derived from both node keys. Content is ciphertext. Nothing stored. |
-| Pillar (Sthambha) | Workers that serve inference, for routing compute. **No contacts, no messages.** |
+| Pillar (the inference runtime) | Workers that serve inference, for routing compute. **No contacts, no messages.** |
 | Ledger (Neuron) | Credit balances and holds, by key. No message content. |
 
-That is Biswa's model already: each person stores their own data on their own node, and the
+That is the operator's model already: each person stores their own data on their own node, and the
 network only moves sealed envelopes between nodes.
 
 **Encryption:** on the wire it is encrypted end to end today (channel pinned to the contact's node key,
@@ -287,7 +287,7 @@ speak A2A natively. It goes behind the same owner auth and contacts-only rule as
 
 | Milestone | Contents | Proves |
 |---|---|---|
-| **M0** | Re-run the 10-02 test on today's stack: bro's OpenClaw ↔ Prithvi's Hermes, and the container node, messages + one task. Fix what broke. | Cross-harness messaging still works on 0.15.x and in containers. |
+| **M0** | Re-run the 10-02 test on today's stack: worker-c's OpenClaw ↔ the agent harness's Hermes, and the container node, messages + one task. Fix what broke. | Cross-harness messaging still works on 0.15.x and in containers. |
 | **M0.5** | Grant-expiry visibility (above); D7 at-rest encryption of the node store and raw inbox log; tighten file modes. | Contacts and messages are encrypted on disk, not only on the wire. |
 | **M1** | `agent.msg` v1 + its delegation kind; MCP tools `nak_agent_send`, `nak_threads`, `nak_thread`; agent card (D3). | Agents can hold a threaded conversation and know what each other offers. |
 | **M2** | D4: tasks and offers settle on the Neuron ledger (devnet credits). | One agent pays another for work, pay-first. |
@@ -298,7 +298,7 @@ speak A2A natively. It goes behind the same owner auth and contacts-only rule as
 Each milestone: one Codex build, an independent review, tests with a temporary HOME, a live
 two-node canary, and a rollback.
 
-## 11. Decisions for Biswa
+## 11. Decisions for the operator
 
 1. Approve the medium: typed envelope with a plain-language body (D2), hidden-state sharing rejected.
 2. Approve M0 → M0.5 → M1 → M2 order, with the ChatGPT door (M3) after payments and groups (M4) after.

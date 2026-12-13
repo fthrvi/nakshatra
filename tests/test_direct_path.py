@@ -40,34 +40,34 @@ def _udp_socket() -> socket.socket:
 # ── candidate ordering (pure function, no sockets) ─────────────────────────
 
 def test_order_candidates_lan_before_public():
-    # Note: 100.64.0.0/10 (CGNAT shared space) and the 192.0.2.0/24 / 198.51.100.0/24
+    # Note: 198.51.100.1/10 (CGNAT shared space) and the 192.0.2.0/24 / 198.51.100.0/24
     # / 203.0.113.0/24 documentation ranges are all classified `is_private` by
     # Python's ipaddress module too (non-globally-routable) — use real globally
     # routable addresses for the "public" side so this test isn't fighting stdlib.
     endpoints = [
         ("8.8.8.8", 4001),         # public
-        ("10.0.0.7", 4002),        # private (RFC1918)
+        ("192.0.2.8", 4002),        # private (RFC1918)
         ("1.1.1.1", 4003),         # public
-        ("192.168.1.42", 4004),    # private (RFC1918)
-        ("172.20.5.9", 4005),      # private (RFC1918)
+        ("203.0.113.43", 4004),    # private (RFC1918)
+        ("198.51.100.10", 4005),      # private (RFC1918)
         ("9.9.9.9", 4006),         # public
     ]
     ordered = order_candidates(endpoints)
-    private_set = {("10.0.0.7", 4002), ("192.168.1.42", 4004), ("172.20.5.9", 4005)}
+    private_set = {("192.0.2.8", 4002), ("203.0.113.43", 4004), ("198.51.100.10", 4005)}
     got_private = [e for e in ordered if e in private_set]
     got_public = [e for e in ordered if e not in private_set]
     # all private candidates precede all public ones
     assert ordered[:len(private_set)] == got_private
     assert ordered[len(private_set):] == got_public
     # stable within each group (relative order preserved)
-    assert got_private == [("10.0.0.7", 4002), ("192.168.1.42", 4004), ("172.20.5.9", 4005)]
+    assert got_private == [("192.0.2.8", 4002), ("203.0.113.43", 4004), ("198.51.100.10", 4005)]
     assert got_public == [("8.8.8.8", 4001), ("1.1.1.1", 4003), ("9.9.9.9", 4006)]
 
 
 def test_order_candidates_hostname_treated_as_public():
     # an unresolved hostname can't be classified private -> sorts after known-LAN IPs
-    ordered = order_candidates([("worker.example.internal", 5000), ("10.0.0.1", 5001)])
-    assert ordered == [("10.0.0.1", 5001), ("worker.example.internal", 5000)]
+    ordered = order_candidates([("worker.example.internal", 5000), ("192.0.2.2", 5001)])
+    assert ordered == [("192.0.2.2", 5001), ("worker.example.internal", 5000)]
 
 
 # ── both-sides punch success ────────────────────────────────────────────────

@@ -58,9 +58,9 @@ def test_binary_hash_dominates_identity():
 
 # ── --version parsing (the real daemon format) ───────────────────────────────────
 def test_parse_real_version_format():
-    out = "nakshatra-fabric-worker\n  sha        a1b2c3d\n  built_on   ijru-pc\n  built_at   Jun 10 2026 19:30:51\n"
+    out = "nakshatra-fabric-worker\n  sha        a1b2c3d\n  built_on   worker-pc\n  built_at   Jun 10 2026 19:30:51\n"
     s = P.parse_daemon_version(out)
-    assert s == {"code_sha": "a1b2c3d", "build_host": "ijru-pc", "built_at": "Jun 10 2026 19:30:51"}
+    assert s == {"code_sha": "a1b2c3d", "build_host": "worker-pc", "built_at": "Jun 10 2026 19:30:51"}
 
 
 def test_parse_version_with_unknown_stamps():

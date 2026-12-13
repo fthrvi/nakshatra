@@ -57,7 +57,7 @@ involved.
 
 The night before this landed, the **async-pipelining GPU-mesh proof** (branch
 `inference/async-pipelining`, see `BRANCHES.md`/`INBOX.md` 2026-07-29) measured chain-split
-async pipelining on the real hub(ROCm)↔ijru(CUDA) LAN chain: **4.58 tok/s sequential vs 1.04
+async pipelining on the real hub(ROCm)↔worker-b(CUDA) LAN chain: **4.58 tok/s sequential vs 1.04
 tok/s async — negative**. Correctness was proven (byte-identical receipts, real KV-rewind
 under mispredict), but on sub-millisecond LAN RTT there was nothing worth hiding, and the
 client-side draft-continuation scheduler burned ~7× CPU for no win. The verdict on that

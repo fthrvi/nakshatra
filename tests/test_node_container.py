@@ -1272,7 +1272,7 @@ def test_fresh_worker_effective_p2p_argv_matches_legacy_worker(tmp_path, monkeyp
     monkeypatch.setattr(nak, "_p2p_installer", lambda *_args: None)
     args = SimpleNamespace(
         model_id="qwen", package_url="https://models.test/qwen", package_pubkey="cd" * 32,
-        pillar_url="http://localhost", pillar_spki=None, trusted_pillar_nets="10.42.0.0/24",
+        pillar_url="http://localhost", pillar_spki=None, trusted_pillar_nets="192.0.2.1/24",
         listen_address="0.0.0.0", layers="0-16", port=5530, idle_unload_s=600.0,
         release_grace_s=30.0, warm_directives="on", mode="first",
     )
@@ -1438,7 +1438,7 @@ def test_host_transition_matrix_preserves_effective_p2p_invariant(
     worker_args = SimpleNamespace(
         model_id="qwen", package_url="https://models.example/qwen",
         package_pubkey="cd" * 32, pillar_url="http://localhost", pillar_spki=None,
-        trusted_pillar_nets="10.42.0.0/24", listen_address="0.0.0.0",
+        trusted_pillar_nets="192.0.2.1/24", listen_address="0.0.0.0",
         layers="0-16", port=5530, idle_unload_s=600.0, release_grace_s=30.0,
         warm_directives="on", mode="first",
     )

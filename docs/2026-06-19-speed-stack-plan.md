@@ -2,14 +2,14 @@
 
 > **Source of truth:** `trisul/research/2026-06-19-distributed-inference-mental-model.md` (the shard↔nakshatra
 > gap analysis). This plan turns its 21-row gap table into a sequenced, gated build that closes **every**
-> finding without breaking the live unconscious (`nakshatra-unconscious.service`, Prithvi's `think_deeper`).
+> finding without breaking the live unconscious (`nakshatra-unconscious.service`, used by Prithvi (agent harness)).
 >
 > **Two hard constraints, honored throughout:**
 > 1. **Live-safety.** The serve + workers run *directly from the repo working tree* (`scripts/nakshatra_serve.py`,
 >    `scripts/worker.py`), workers are scale-to-zero (summoned per request). So: every change is **additive +
 >    flag-gated, default OFF**, developed in the `nakshatra-specdec` worktree, merged to `main` only when green
 >    AND inert-by-default. Plain decode stays the default path until a flag flips.
-> 2. **GPU is Prithvi's.** The box GPU is owned by the live entity. Tests use a tiny model / CPU first, and
+> 2. **GPU is reserved for Prithvi (agent harness).** The box GPU is owned by the live agent workload. Tests use a tiny model / CPU first, and
 >    summon GPU workers only in coordinated windows.
 
 ---
@@ -61,7 +61,7 @@ helps a big MoE verify; it most helps the *draft* and dense models. So this is l
   hop sum (Held-Karp ≤ a small N, nearest-neighbor + 2-opt above). Plugs into `serve_planner`. Gate: chosen
   order ≤ measured latency of the naive order on a ≥3-node chain.
 - **#12 compute-aware planner calibration:** wire the worker-side `measured_decode_ms_per_layer` so
-  `sthambha/planner.py::_waterfill_counts` runs on real capacity (the function exists + is tested; only the
+  Sthambha (inference runtime) can consume real capacity at the integration boundary (the seam is tested; only the
   live feed is missing). Gate: a heterogeneous chain's slowest stage shrinks vs greedy.
 
 ### Phase 6 — Transport (findings #16, #17)
@@ -118,7 +118,7 @@ greedy oracle** across perfect/garbage/mixed drafts (`tests/test_speculative.py`
 
 **(B) Daemon patch — `experiments/v0.0/worker_daemon.cpp` (the real blocker) — ✅ WRITTEN, syntax-clean, NOT YET BUILT.**
 The daemon source IS `worker_daemon.cpp` (copied into `llama.cpp/examples/nakshatra-spike/` and built as
-`llama-nakshatra-worker` by `deploy/build-ijru-cuda.sh`). Both changes are **purely additive** — a new flag bit
+`llama-nakshatra-worker` by `deploy/build-worker-a-cuda.sh`). Both changes are **purely additive** — a new flag bit
 and a new command — so the existing single-token path is byte-for-byte unchanged even if this binary shipped.
 Verified `g++ -fsyntax-only` clean against llama.cpp `c46583b` headers; both APIs (`llama_memory_seq_rm`,
 `llama_get_logits_ith`) confirmed present at that commit.
@@ -127,8 +127,8 @@ Verified `g++ -fsyntax-only` clean against llama.cpp `c46583b` headers; both API
   `result_type=2` + `int32 top_token[n_tokens]`. Unset → legacy single-token, unchanged.
 - **D2 — KV truncate (new `cmd=4`).** `payload = u32 n_keep` → `llama_memory_seq_rm(mem, 0, n_keep, -1)`,
   discarding the rejected tail. The only KV-rewind primitive in the daemon.
-- ⏭ **Remaining for (B): rebuild + deploy** — `deploy/build-ijru-cuda.sh` (ROCm flavor) into a *separate*
-  binary, never overwriting the live `llama-nakshatra-worker`, in a coordinated GPU window (the GPU is Prithvi's).
+- ⏭ **Remaining for (B): rebuild + deploy** — `deploy/build-worker-a-cuda.sh` (ROCm flavor) into a *separate*
+  binary, never overwriting the live `llama-nakshatra-worker`, in a coordinated GPU window (reserved for Prithvi (agent harness)).
 
 **(C) Worker + client wiring — ✅ DONE (code-complete, flag-gated `NAKSHATRA_SPECULATIVE`/`--speculative`, default OFF).**
 Reviewed against the advisor's 4 refinements (TruncateKV fan-out to ALL workers; next start_pos from `n_keep`;
@@ -146,7 +146,7 @@ disables spec). All files `py_compile` clean; proto regenerated; 12/12 spec unit
 
 **(D) Harness — `tests/test_spec_pipeline_smoke.py` — TODO.**
 Asserts token-identity vs plain decode + reports tok/s, on a tiny CPU model first, then the live 8B in a
-coordinated GPU window (the GPU is Prithvi's).
+coordinated GPU window (reserved for Prithvi (agent harness)).
 
 ### Pass/fail gate (Phase 1)
 Token-identical output to plain greedy + measured tok/s uplift on factual/code prompts, on the live 2-worker 8B

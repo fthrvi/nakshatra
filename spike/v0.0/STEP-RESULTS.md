@@ -1,6 +1,6 @@
 # v0.0 Spike — Step-by-step results
 
-Test environment: CPU-only llama.cpp build (`/home/operator/llama.cpp/build/`),
+Test environment: CPU-only llama.cpp build (`~/llama.cpp/build/`),
 Qwen3-0.6B fp16 GGUF at `/tmp/nakshatra-test/qwen3-0.6b-full.gguf`,
 prompt `"The capital of France is"` (5 tokens, no chat template), 28 transformer
 blocks, hidden dim 1024.

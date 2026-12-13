@@ -35,5 +35,5 @@ models:
   # just a base URL, not necessarily loopback. Point it at the overlay IP
   # (mesh-roster.tsv), never a raw LAN address.
   # - name: qwen3-coder-30b
-  #   engine_url: http://10.42.0.5:11434   # e.g. elitedesk's ollama
+  #   engine_url: http://<mesh-addr>:11434   # e.g. home-server's ollama
   #   engine_model: qwen3-coder:30b

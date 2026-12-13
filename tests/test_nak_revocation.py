@@ -15,7 +15,7 @@ import pytest
 
 _REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_REPO / "scripts"))
-for candidate in (os.environ.get("NAK_STHAMBHA_PATH", ""), "/home/prithvi/sthambha"):
+for candidate in (os.environ.get("NAK_STHAMBHA_PATH", ""), "~/sthambha"):
     if candidate and (Path(candidate) / "sthambha" / "signer.py").exists():
         sys.path.insert(0, candidate)
         break

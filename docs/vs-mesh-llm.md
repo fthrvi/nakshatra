@@ -4,7 +4,7 @@
 ([github.com/Mesh-LLM/mesh-llm](https://github.com/Mesh-LLM/mesh-llm) — Rust,
 iroh-QUIC, vendored llama.cpp, Apache-2.0), the first credible independent
 occupant of Nakshatra's slot. Basis: the 45-agent fact-checked deep-dive
-(`trisul/research/2026-06-09-mesh-llm-distributed-inference-deepdive.md`, 38
+(`<adjacent-project-path>`, 38
 claims verified, 18 corrected) and the v1.0 work it informed
 ([`v1.0-discovery-and-distribution.md`](v1.0-discovery-and-distribution.md)).
 

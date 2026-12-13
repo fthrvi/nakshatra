@@ -1,11 +1,11 @@
 # Nakshatra: ready for outsiders
 
 Bar: a stranger, using **their own harness** (OpenClaw, Hermes, Claude Code, Codex, any MCP client),
-can **join, sell compute, buy inference and handle credits** with no hand-holding from Biswa.
-Direction: Biswa 2026-10-20 (trisul `plans/2026-10-17-houses-roads-windows.md` §9): no own app or harness.
+can **join, sell compute, buy inference and handle credits** with no hand-holding from the operator.
+Direction: the operator 2026-10-20 (trisul `plans/2026-10-17-houses-roads-windows.md` §9): no own app or harness.
 
 Sizes: **S** = under a day · **M** = a few days, one review cycle · **L** = a week or more / needs a design.
-**D** marks a decision that is Biswa's, not engineering.
+**D** marks a decision that is the operator's, not engineering.
 
 State as of 2026-10-23 (release 0.15.22 on the public canary; clean outsider join verified end to end).
 
@@ -16,8 +16,8 @@ State as of 2026-10-23 (release 0.15.22 on the public canary; clean outsider joi
 | One-line install from an invite | 2026-10-23: `nak invite` → one line completed from a fresh outsider container on `0.15.22`; sha-pinned installer, signed invite, pinned release key, keys made locally (docs/JOIN.md) | — | — |
 | Getting an invite at all | D8.2: a person can opt in with `nak address on` and post a signed `nka1.` one-line installer; a stranger can ask without an invite, and only that person can accept. A rostered known+ member may also create worker or consumer invites at `stranger` tier: 3 outstanding, 5 per rolling 30 days, and at most 0.10 USDC devnet starter credit. The owner may invite at any tier. **Address flow verified end to end from a cut-off box on 0.15.24 (2026-10-23).** | No public listing or directory (v1 is shareable-address only); where an address or invite is shared remains a human choice | — |
 | Being accepted | `nak requests` shows the invite kind and tier. Address requests and every stranger-tier worker/consumer request require the inviter's interactive, person-signed `nak accept`; MCP and bare socket acceptance are refused. There is no owner pre-veto; post-hoc suspension is the owner control. | Off-box person-key custody is still needed for the signature to represent a hardware-backed human act | (see custody row) |
-| Public release host | 2026-10-23: outsider routing proved (`10.42.0.1` blocked, public `latest.json` 200); the invite used `~/.nakshatra/net/release-url`; signed `0.15.22` installed from `45.63.109.137:8960`; first-install units, acceptance, messaging, MCP, grant renewal, and restart recovery all passed ([finding](findings/2026-10-22-clean-box-join.md)) | — | — |
-| Platforms | Linux, Windows via WSL (systemd), any OS with Docker via `nakc` | macOS native (no systemd); a Windows note that WSL stops idle distros (bro's durability problem) | M (mac) · S (note) |
+| Public release host | 2026-10-23: outsider routing proved (`192.0.2.10` blocked, public `latest.json` 200); the invite used `~/.nakshatra/net/release-url`; signed `0.15.22` installed from `45.63.109.137:8960`; first-install units, acceptance, messaging, MCP, grant renewal, and restart recovery all passed ([finding](findings/2026-10-22-clean-box-join.md)) | — | — |
+| Platforms | Linux, Windows via WSL (systemd), any OS with Docker via `nakc` | macOS native (no systemd); a Windows note that WSL stops idle distros (worker-c's durability problem) | M (mac) · S (note) |
 | Release signing + custody | Releases support locally verified external approval-broker signing and dual-signed, crash-safe key rolls without re-onboarding nodes ([operator guide](RELEASE-KEY.md)); current deployments still use `release-TEST.key`, and person keys are plaintext TEST files (`custody test`) | Move release authority to a non-TEST off-host broker; move person keys off-box (vault/TPM + Face ID plan of 2026-10-20) before strangers trust our updates | M + **D** |
 
 ## 2. Harness over MCP
@@ -44,14 +44,14 @@ State as of 2026-10-23 (release 0.15.22 on the public canary; clean outsider joi
 |---|---|---|---|
 | Consumer node | `nak invite --kind consumer`, `nak gateway on` (enforce), OpenAI-compatible local endpoint, paid run settled end to end | A stranger has no credits except the overdraft (stranger tier $0.01 ≈ a few requests) | (see §5) |
 | Starter credits | `--starter N` is paid once on accept from the person-signed invite, through the inviter's `nak.pay` caps; it stays spend-only and devnet-only | Production funding/policy beyond devnet | D |
-| Availability | Workers: hub + bro (bro sleeps when WSL idles) | Enough always-on capacity that a stranger's first request is not "no worker" | **D** / ops |
+| Availability | Workers: hub + worker-c (worker-c sleeps when WSL idles) | Enough always-on capacity that a stranger's first request is not "no worker" | **D** / ops |
 
 ## 5. Credits (devnet only)
 
 | Item | Exists | Missing | Size |
 |---|---|---|---|
 | Ledger | Neuron ledger live, zero-sum checked, spend holds + task holds, public front on the VPS | — | — |
-| Deposits (USDC → credits) | SPL vault + indexer written and reviewed (S1–S6 landed) | Indexer not installed. S7 devnet drill staged 2026-10-25 (own devnet test mint, keys, env files, funds off, ledger backup) but blocked: the devnet faucet refused every airdrop, so the treasury needs ~0.2 devnet SOL from Biswa (faucet.solana.com) before the drill can run | M |
+| Deposits (USDC → credits) | SPL vault + indexer written and reviewed (S1–S6 landed) | Indexer not installed. S7 devnet drill staged 2026-10-25 (own devnet test mint, keys, env files, funds off, ledger backup) but blocked: the devnet faucet refused every airdrop, so the treasury needs ~0.2 devnet SOL from the operator (faucet.solana.com) before the drill can run | M |
 | Withdrawals | S4 payouts code landed | Not switched on; Face ID above 5 USDC / 50 per day | M (after S7) |
 | `nak wallet` from MCP | Read-only balance | Deposit address + instructions an agent can show its human | S |
 | Mainnet, fees, KYC/legal | — | All undecided | **D** |
@@ -69,6 +69,6 @@ State as of 2026-10-23 (release 0.15.22 on the public canary; clean outsider joi
 ## Shortest path to "a stranger can do it alone"
 
 1. ~~**D:** admission policy for strangers + who may accept~~ — done 2026-10-24 (member invites, capped).
-2. **M:** S7 devnet drill → deposits on. Staged; needs ~0.2 devnet SOL to the treasury (Biswa), then one ledger restart to switch wallet routes on for the drill.
+2. **M:** S7 devnet drill → deposits on. Staged; needs ~0.2 devnet SOL to the treasury (the operator), then one ledger restart to switch wallet routes on for the drill.
 3. **M:** move releases off the TEST key: the key-roll chain and broker signer shipped in 0.15.31 ([RELEASE-KEY.md](RELEASE-KEY.md)); the roll itself waits for the prithvi-broker cutover so each release needs Face ID. Person key off-box is the unification lane's broker work.
 4. ~~**D / ops:** staff task-dispute review~~ — `nak operator resolve` (0.15.31); disputes still need a human operator within the 14-day backstop. Roll the shared-revocation version out to every contact.

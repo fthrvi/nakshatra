@@ -3,7 +3,7 @@
 Tonight's stream-spec finding predicted: *"speculation loses on Qwen3-30B-A3B because an MoE
 with ~3 B active params is already draft-speed; it should pay on a DENSE target."*
 We tested that immediately — no 70 B is on disk, but **Qwen3-32B Q4_K_M (dense, 32 B ACTIVE)**
-was already sliced across both boxes (`~/.nakshatra/qwen-chain.yaml`, hub L0-38 / ijru L38-64),
+was already sliced across both boxes (`~/.nakshatra/qwen-chain.yaml`, hub L0-38 / worker-b L38-64),
 which tests the same hypothesis with a 10× swing in the target/draft ratio.
 
 ## Result: the prediction is WRONG
@@ -53,7 +53,7 @@ correct and its chain-side numbers are good; it is waiting on a drafting path wo
 
 ## Reproduce
 Same as `cuda-chain-51-tok-s.md` but with `--config ~/.nakshatra/qwen-chain.yaml`,
-`--model-path ~/.nakshatra/models/Qwen_Qwen3-32B-Q4_K_M.gguf`, hub port 5560 / ijru 5570, and
+`--model-path ~/.nakshatra/models/Qwen_Qwen3-32B-Q4_K_M.gguf`, hub port 5560 / worker-b 5570, and
 **`--n-ctx 1024` on the hub worker** — at 4096 the 38-layer slice OOMs the 9070 XT during
 compute-buffer reservation (`failed to allocate compute pp buffers`), which is the same
 ~476 MiB scratch-beyond-weights effect documented in `rebalance-q3-split.md`.

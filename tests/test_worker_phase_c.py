@@ -259,7 +259,7 @@ def test_c4_validate_slice_path_rejects_bidi_override(tmp_path):
 
 def test_c4_validate_slice_path_rejects_math_alpha(tmp_path):
     """Mathematical Alphanumeric Symbols (U+1D400-U+1D7FF) —
-    Sthambha M3 class-of-bug (e.g. bold-sans-serif 'm' visually
+    the inference runtime M3 class-of-bug (e.g. bold-sans-serif 'm' visually
     identical to ASCII 'm')."""
     with pytest.raises(ValueError, match="dangerous Unicode"):
         w.validate_slice_path(

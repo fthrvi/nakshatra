@@ -370,11 +370,11 @@ class TestRequestAddress:
     def test_round_trip_is_signed_canonical_and_publicly_dialable(self):
         key, pub = _person()
         code = encode_address(key, _NODE, _PEERS, days=90, now=1000,
-                              from_name="Biswa", release=self.release)
+                              from_name="the operator", release=self.release)
         address = decode_address(code, now=1001)
         assert code.startswith(ADDRESS_PREFIX)
         assert address["kind"] == "address" and address["inviter"] == pub
-        assert address["from_name"] == "Biswa" and address["release"] == self.release
+        assert address["from_name"] == "the operator" and address["release"] == self.release
         assert len(address["aid"]) == 32 and len(address["ik"]) == 64
         assert len(address_pub(address)) == 64 and len(address_rendezvous(address)) == 16
 

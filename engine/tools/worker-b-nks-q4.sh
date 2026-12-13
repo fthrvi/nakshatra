@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# nks-q4.sh start|stop|status - blackwell's Qwen4-35B-A3B Nakshatra rung. blackwell is EXTERNAL (Biswa 12-08): the stages are
+# nks-q4.sh start|stop|status - worker-b's Qwen4-35B-A3B Nakshatra rung. worker-b is EXTERNAL (Biswa 12-08): the stages are
 # reachable ONLY through Nakshatra - each listens on 127.0.0.1 behind its own libp2p sidecar (own node key, own PeerId), reaches
 # the pillar through the public pinned VPS front, and talks to the relay only as an admitted roster member. No mesh address.
 #   bw-q4a  L0-19   127.0.0.1:5641  sidecar libp2p :29611   HOME ~/.nks-q4a-home

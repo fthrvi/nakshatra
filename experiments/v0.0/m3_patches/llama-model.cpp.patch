@@ -1,5 +1,5 @@
---- /home/operator/llama.cpp/src/llama-model.cpp.orig	2026-05-06 17:39:31.650928246 -0600
-+++ /home/operator/llama.cpp/src/llama-model.cpp	2026-05-06 17:46:12.733407244 -0600
+--- ~/llama.cpp/src/llama-model.cpp.orig	2026-05-06 17:39:31.650928246 -0600
++++ ~/llama.cpp/src/llama-model.cpp	2026-05-06 17:46:12.733407244 -0600
 @@ -2718,18 +2718,51 @@
              case LLM_ARCH_MISTRAL3:
              case LLM_ARCH_LLAMA_EMBED:

@@ -8,7 +8,7 @@ node key as meshd, the worker, pillar auth and nakd — one node identity, not f
     python3 scripts/sidecar_key.py [--node-key PATH] --out ~/.config/nakshatra-sidecar/node.key
 
 ⚠️ Switching a RUNNING sidecar to this key changes its PeerId; anything that dials it by PeerId (e.g.
-Sutra's tunnel to blackwell) must be updated in the same step.
+Sutra's tunnel to worker-b) must be updated in the same step.
 """
 from __future__ import annotations
 

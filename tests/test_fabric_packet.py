@@ -1,7 +1,7 @@
 """Phase A tests for ``scripts/fabric/packet.py`` — wire-codec only.
 
 Covers the falsifiable checks in
-``~/trisul/plans/2026-05-26-nakshatra-fabric-lite-prototype-sprint.md``
+``~/ops/plans/2026-05-26-nakshatra-fabric-lite-prototype-sprint.md``
 Phase A:
 
   * ``pack`` / ``unpack`` round-trip for FORWARD + FEEDBACK + CONTROL

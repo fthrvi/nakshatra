@@ -191,22 +191,22 @@ def _stamped_peer(node_id, serving, ms, endpoint, age_s, mesh="m1"):
 
 def test_stale_listing_not_routed_to():
     relay = InMemoryRelay()
-    relay.publish(_stamped_peer("old-fast", ["m"], 1.0, "10.0.0.1:1", age_s=3600))
-    relay.publish(_stamped_peer("fresh-slow", ["m"], 50.0, "10.0.0.2:1", age_s=5))
+    relay.publish(_stamped_peer("old-fast", ["m"], 1.0, "192.0.2.2:1", age_s=3600))
+    relay.publish(_stamped_peer("fresh-slow", ["m"], 50.0, "192.0.2.3:1", age_s=5))
     got = resolve_serving_peer(relay, "m", mesh_id="m1")
     assert got is not None and got[0].node_id == "fresh-slow"   # stale winner dropped
 
 
 def test_all_stale_means_not_found():
     relay = InMemoryRelay()
-    relay.publish(_stamped_peer("old", ["m"], 1.0, "10.0.0.1:1", age_s=3600))
+    relay.publish(_stamped_peer("old", ["m"], 1.0, "192.0.2.2:1", age_s=3600))
     t = route_or_local("m", ["something-else"], relay, mesh_id="m1")
     assert t.decision is Decision.NOT_FOUND
 
 
 def test_max_age_none_disables_freshness():
     relay = InMemoryRelay()
-    relay.publish(_stamped_peer("old", ["m"], 1.0, "10.0.0.1:1", age_s=3600))
+    relay.publish(_stamped_peer("old", ["m"], 1.0, "192.0.2.2:1", age_s=3600))
     got = resolve_serving_peer(relay, "m", mesh_id="m1", max_age_s=None)
     assert got is not None and got[0].node_id == "old"
 
@@ -215,7 +215,7 @@ def test_unstamped_listing_is_dropped():
     # created_unix=0 (no _peer stamp) = infinitely old → dropped by the gate.
     # A signed listing with no timestamp is indistinguishable from an ancient one.
     relay = InMemoryRelay()
-    relay.publish(_peer("unstamped", ["m"], 1.0, endpoint="10.0.0.3:1", created_unix=0))
+    relay.publish(_peer("unstamped", ["m"], 1.0, endpoint="192.0.2.4:1", created_unix=0))
     assert resolve_serving_peer(relay, "m", mesh_id="m1") is None
     # …unless the gate is disabled
     got = resolve_serving_peer(relay, "m", mesh_id="m1", max_age_s=None)
@@ -240,6 +240,6 @@ def test_env_default_max_age(monkeypatch):
 
 def test_explicit_widened_max_age_keeps_hour_old():
     relay = InMemoryRelay()
-    relay.publish(_stamped_peer("hour-old", ["m"], 1.0, "10.0.0.1:1", age_s=3600))
+    relay.publish(_stamped_peer("hour-old", ["m"], 1.0, "192.0.2.2:1", age_s=3600))
     got = resolve_serving_peer(relay, "m", mesh_id="m1", max_age_s=7200)
     assert got is not None and got[0].node_id == "hour-old"

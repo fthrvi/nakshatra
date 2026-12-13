@@ -16,11 +16,11 @@ from receipt import build_receipt, verify_receipt, output_sha256, RECEIPT_VERSIO
 def _workers():
     # 3 distinct stages covering a 24-layer model contiguously.
     return [
-        {"node_id": "w0", "address": "10.0.0.1:5530", "spki_hash": "aaa",
+        {"node_id": "w0", "address": "192.0.2.2:5530", "spki_hash": "aaa",
          "layer_start": 0, "layer_end": 8, "backend": "rocm", "mean_rpc_ms": 12.0},
-        {"node_id": "w1", "address": "10.0.0.2:5531", "spki_hash": "bbb",
+        {"node_id": "w1", "address": "192.0.2.3:5531", "spki_hash": "bbb",
          "layer_start": 8, "layer_end": 16, "backend": "metal", "mean_rpc_ms": 40.0},
-        {"node_id": "w2", "address": "10.0.0.3:5532", "spki_hash": "ccc",
+        {"node_id": "w2", "address": "192.0.2.4:5532", "spki_hash": "ccc",
          "layer_start": 16, "layer_end": 24, "backend": "metal", "mean_rpc_ms": 38.0},
     ]
 

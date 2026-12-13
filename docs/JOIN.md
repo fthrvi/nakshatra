@@ -23,7 +23,7 @@ until **you** accept, and every person makes that decision for themselves.
 A person may opt in to a public request address and put its one-line installer on a profile, web
 page, or message:
 
-    nak address on --days 90 --name "Biswa"   # 1-365 days; 90 is the default
+    nak address on --days 90 --name "the operator"   # 1-365 days; 90 is the default
     nak address show                           # print the address and exact install line again
     nak address off                            # the current address dies immediately
 

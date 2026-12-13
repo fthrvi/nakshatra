@@ -58,16 +58,16 @@ class TestUsableEndpoints:
         assert "link-local address: fe80::1" in problems
     
     def test_private_ipv4_with_allow_lan_true(self):
-        endpoints = [("192.168.1.1", 8080)]
+        endpoints = [("203.0.113.2", 8080)]
         usable, problems = usable_endpoints(endpoints, allow_lan=True)
-        assert usable == [("192.168.1.1", 8080)]
+        assert usable == [("203.0.113.2", 8080)]
         assert problems == []
     
     def test_private_ipv4_with_allow_lan_false(self):
-        endpoints = [("192.168.1.1", 8080)]
+        endpoints = [("203.0.113.2", 8080)]
         usable, problems = usable_endpoints(endpoints, allow_lan=False)
         assert usable == []
-        assert "private address: 192.168.1.1" in problems
+        assert "private address: 203.0.113.2" in problems
     
     def test_private_ipv6_with_allow_lan_true(self):
         endpoints = [("fc00::1", 8080)]

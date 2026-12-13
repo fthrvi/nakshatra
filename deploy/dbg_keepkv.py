@@ -2,7 +2,7 @@
 Captures ALL daemon stderr to pinpoint the 'failed to initialize batch' cause."""
 import subprocess, struct, sys, threading, time
 GGUF = sys.argv[1]
-BIN = "/home/prithviraj/llama.cpp/build-cuda/bin/llama-nakshatra-worker"
+BIN = "~/llama.cpp/build-cuda/bin/llama-nakshatra-worker"
 NCTX = sys.argv[2] if len(sys.argv) > 2 else "512"
 p = subprocess.Popen([BIN, GGUF, "first", NCTX, "0", "99"],
                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)

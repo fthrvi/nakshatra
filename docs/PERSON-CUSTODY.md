@@ -8,7 +8,7 @@ protected `person-broker.json` and a regular effective-user-owned `0600` bearer-
 HTTP redirects are refused.
 
 For backward compatibility, a missing custody marker means `file`. This does not restore or
-regenerate authority: after a broker import removes `.sthambha/person-TEST.key`, the missing-marker
+regenerate authority: after a broker import removes `.<adjacent-project-path>`, the missing-marker
 fallback fails closed because file custody has no private key with which to sign. Restore the
 correct broker marker/configuration (or perform an explicit authority recovery) instead of
 creating a replacement key.

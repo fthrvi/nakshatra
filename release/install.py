@@ -2,7 +2,7 @@
 """install.py — install or update a Nakshatra node from a signed release. Standard library only.
 
 First install (pins the release key and the source):
-    python3 install.py install --from http://10.42.0.1:8960/nakshatra-node --channel canary \
+    python3 install.py install --from http://<mesh-addr>:8960/nakshatra-node --channel canary \
         --pubkey <release-pubkey-hex>
 Later (run by the hourly nak-update timer, or by hand):
     python3 ~/.nakshatra-node/bin/install.py update

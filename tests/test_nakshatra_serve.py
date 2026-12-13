@@ -417,7 +417,7 @@ _ROSTER_MODEL = """\
       - name: prithvi-private
         tokenizer_gguf: /models/dsr1/m.gguf
         from_roster: true
-        package: /home/x/.nakshatra/packages/dsr1
+        package: ~/.nakshatra/packages/dsr1
         hidden_size: 4096
         num_layers: 32
         details: {family: llama}
@@ -1329,7 +1329,7 @@ def test_import_nakshatra_serve_does_not_pull_llama_cpp_or_adapter():
 # _handle_openai_chat only, so /api/chat never called lc.begin(). On a reaped
 # chain the ollama-native path went straight to the backend and returned 502
 # "Connection refused" while /v1 on the same server woke the workers and
-# answered. Prithvi's think_deeper tries /api/chat FIRST (the only surface
+# answered. the agent harness's think_deeper tries /api/chat FIRST (the only surface
 # where `think` is controllable), so every cold deep thought ate a guaranteed
 # 502 before falling back — and any other ollama client just saw a dead model.
 
@@ -1868,7 +1868,7 @@ def test_api_tags_advertises_engine_url_entry_without_tokenizer(tmp_path):
 # ── chain streaming: one token = one line ───────────────────────────
 # A generated token can contain a newline (`):\n`, `\n    `). Printed raw, that step spans several lines and the
 # serve's line-based stream parser dropped it: every newline vanished from a STREAMED reply (Aider always streams)
-# while the non-streaming reply was fine. Found 2026-09-21 through the blackwell+ijru chain.
+# while the non-streaming reply was fine. Found 2026-09-21 through the worker_a+worker_b chain.
 
 import subprocess as _subprocess
 import textwrap as _textwrap

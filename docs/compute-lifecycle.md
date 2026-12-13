@@ -38,7 +38,7 @@ lifecycle:
 
 **Live + proven:** the 8B unconscious now reaps after 600s idle (frees ~8.7 GB)
 and re-summons in ~7.5 s on the next `think_deeper`. The conscious (ollama) already
-idle-unloads, so the GPU goes nearly empty when Prithvi rests.
+idle-unloads, so the GPU goes nearly empty when the agent harness rests.
 
 ## Mesh-wide — remote summon/reap (BUILT, 2026-06-11)
 The `ChainController` seam now reaches across machines, so the SAME
@@ -60,9 +60,9 @@ The `ChainController` seam now reaches across machines, so the SAME
 So scale-to-zero is no longer just local — the **whole mesh** now obeys "summon,
 don't squat," driven from the serve.
 
-## L3 — Sthambha as the compute-lease OWNER (the remaining hop)
+## L3 — the inference runtime as the compute-lease OWNER (the remaining hop)
 The serve-driven controllers above realise the *outcome* for a single consumer
-(Prithvi's `think_deeper`). The final hop centralises *ownership* in the pillar so
+(the agent harness's `think_deeper`). The final hop centralises *ownership* in the pillar so
 MANY consumers share one arbiter with the global view:
 1. **Lease in the pillar** — `POST /lease {model, ttl}` returns a summoned chain;
    the pillar tracks last-activity and **reaps** it when the lease idles past the

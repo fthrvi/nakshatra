@@ -18,7 +18,7 @@ If this doc and `petals-architecture.md` ever conflict, `petals-architecture.md`
 ## The four-layer stack
 
 ```
-[L4]  Agent applications              ← Prithvi + third-party agents
+[L4]  Agent applications              ← Prithvi (agent harness) + third-party agents
 [L3]  NakshatraOS                     ← runtime: scheduler, registry, identity, IPC
 [L2]  Nakshatra (inference engine)    ← v0.1 — what we are shipping first
 [L1]  Heterogeneous compute swarm     ← anyone's hardware: AMD / NVIDIA / Apple / Intel-Mac / CPU
@@ -38,7 +38,7 @@ If this doc and `petals-architecture.md` ever conflict, `petals-architecture.md`
 
 L3 does not exist in v0.1 and does not exist in any current design draft. It is the next major architectural commitment after Nakshatra itself proves out.
 
-**L4 — agent applications.** Prithvi is the first. Many more become possible once L3 is real (see ["What this opens up"](#what-this-opens-up--for-third-party-developers) below).
+**L4 — agent applications.** Prithvi (agent harness) is the first generic client. Many more become possible once L3 is real (see ["What this opens up"](#what-this-opens-up--for-third-party-developers) below).
 
 ---
 
@@ -60,7 +60,7 @@ The metaphor that makes this stack click: **Nakshatra is the road, agents are th
 - Cars (agents) follow rules they did not write but can use them to coordinate.
 - The traffic system (NakshatraOS) enforces lanes (capabilities), signals (scheduling), and addresses (registry).
 
-This separation is the architecture's most important property. It is *why* Prithvi and Nakshatra are separate projects. It is *why* a third-party developer can build a code agent or a research agent without rewriting Nakshatra. It is *why* a hardware contributor can join the swarm without endorsing any particular agent.
+This separation is the architecture's most important property. It is *why* Prithvi (agent harness) and Nakshatra are separate projects. It is *why* a third-party developer can build a code agent or a research agent without rewriting Nakshatra. It is *why* a hardware contributor can join the swarm without endorsing any particular agent.
 
 ---
 
@@ -76,7 +76,7 @@ This is the category with no good home today. It is the strongest reason to buil
 
 ### Personal AI that survives the device
 
-A user's agent — Prithvi-class or otherwise — lives in the network, not in an app. Reinstalling, switching laptops, switching phones does not lose it. State syncs through L3's content-addressable layer; identity comes from L3's identity primitive. This is the property that lets "your AI" actually be yours, not a tenant of someone else's product.
+A user's agent — Prithvi (agent harness) or otherwise — lives in the network, not in an app. Reinstalling, switching laptops, switching phones does not lose it. State syncs through L3's content-addressable layer; identity comes from L3's identity primitive. This is the property that lets "your AI" actually be yours, not a tenant of someone else's product.
 
 ### Inference-as-a-service for indie apps
 
@@ -94,7 +94,7 @@ This is the primitive most missing from today's AI stack. Every agent product re
 
 ### Surface integrators
 
-A developer wants to bring Prithvi (or another agent) to Cursor, to Telegram, to a shell, to a phone, to a VR headset. Today, each integration costs the agent team an integration. NakshatraOS makes the agent's identity, memory, and state available to any surface that authenticates against L3 — the integration cost drops from O(N×M) to O(N+M). N agents × M surfaces becomes "any surface implements the L3 client; any agent runs on L3."
+A developer wants to bring Prithvi (agent harness), or another agent, to Cursor, to Telegram, to a shell, to a phone, to a VR headset. Today, each integration costs the agent team an integration. NakshatraOS makes generic agent state available to any surface that authenticates against L3 — the integration cost drops from O(N×M) to O(N+M). N agents × M surfaces becomes "any surface implements the L3 client; any agent runs on L3."
 
 ### Model publishers
 
@@ -106,7 +106,7 @@ Anyone with a GPU joins the swarm. Lab clusters opt in for student access. Home 
 
 ### Agent skill ecosystem
 
-Skills as installable agents. A user's Prithvi composes its capabilities by installing skills from a registry: a research skill, a code skill, a music skill, a domain-specific skill. Each skill is itself an agent with its own memory and state. The substrate makes the composition work.
+Skills as installable agents. Prithvi (agent harness) is one generic consumer of this substrate; third-party agents can compose registry-provided research, code, music, or domain-specific capabilities.
 
 This is roughly Cursor's MCP ecosystem evolved one layer up: not tools-called-by-an-agent, but agents-installed-into-an-agent.
 
@@ -150,7 +150,7 @@ Architecture decisions during v0.1 that touch any of these should be reviewed ag
 
 These do not need answers now. They need answers before NakshatraOS-v0 starts implementation.
 
-- **Identity layer.** Prithvi already has Ed25519 + mnemonic. Does NakshatraOS adopt that pattern, or define its own and let Prithvi be a client? (Probably the former — "user" is not a Nakshatra concept.)
+- **Identity layer.** Prithvi (agent harness) is an adjacent client. Does NakshatraOS define its own identity primitive and let agent harnesses remain clients? ("User" is not a Nakshatra concept.)
 - **Payment / accounting.** NRN on Substrate? Off-chain credits with periodic settlement? Punt entirely until a public network exists?
 - **Permission model.** Capability-based (object-capability tokens), OAuth-shaped (scoped grants), or something else? This shape determines the third-party developer experience more than any other decision.
 - **Model registry governance.** Who decides what models get ingested? Reputation? Curation? Open registry with content-hashing only?
@@ -170,7 +170,7 @@ These do not need answers now. They need answers before NakshatraOS-v0 starts im
 | **NakshatraOS v0** | First L3: model registry on top of Nakshatra v1.0. Many models, one network. |
 | NakshatraOS v0.5 | Agent runtime: spawn, migrate, persist. Long-horizon agents become real. |
 | NakshatraOS v1.0 | Developer SDK. Third-party apps. Identity + permissions + IPC. |
-| Prithvi (orthogonal) | Integrates whichever Nakshatra/NakshatraOS layer is current and stable. Today's BYOK Claude → tomorrow's NakshatraOS-hosted. |
+| Prithvi (agent harness) (orthogonal) | Integrates whichever Nakshatra/NakshatraOS layer is current and stable through the generic agent boundary. |
 
 The dotted line is between Nakshatra v1.0 and NakshatraOS v0. Anything before that line is the inference engine alone. Anything from NakshatraOS v0 onward is the L3 commitment. Crossing that line is the hardest architectural decision the project will face — make it deliberately.
 

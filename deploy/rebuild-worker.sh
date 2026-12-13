@@ -10,7 +10,7 @@
 # (hard-fail if it didn't, so a silent stale build can never happen again).
 #
 # Usage:   bash rebuild-worker.sh                  # hub ROCm build (~/llama.cpp/build)
-#          BUILD=~/llama.cpp/build-cuda bash rebuild-worker.sh   # ijru CUDA build
+#          BUILD=~/llama.cpp/build-cuda bash rebuild-worker.sh   # worker-c CUDA build
 set -euo pipefail
 # ⛔ RETIRED 2026-10-03 (unification U6c). This copied experiments/v0.0/worker_daemon.cpp OVER the engine —
 # but that "canonical" file is STALE (June; no `solo` mode), the live engine is newer (Sep 12). Running it

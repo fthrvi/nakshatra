@@ -283,14 +283,14 @@ def test_installed_node_imports_need_only_scripts_and_sthambha(tmp_path):
         str(Path.home() / "sthambha"),
         str(Path.home() / "sthambha-signer"),
         str(repo.parent / "sthambha"),
-        "/home/prithvi/sthambha",
+        "~/sthambha",
     )
     sthambha = next(
         (Path(candidate) for candidate in candidates
          if candidate and (Path(candidate) / "sthambha" / "signer.py").exists()),
         None,
     )
-    assert sthambha is not None, "the node-import regression needs a Sthambha checkout"
+    assert sthambha is not None, "the node-import regression needs the inference runtime checkout"
     scripts = repo / "scripts"
     code = (
         "import sys; "

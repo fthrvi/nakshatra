@@ -107,9 +107,9 @@ def test_arg_parser_accepts_prompt_file(tmp_path):
 # ---------------------------------------------------------------- URL normalization
 
 @pytest.mark.parametrize("given,want", [
-    ("10.42.0.5:8910", "10.42.0.5:8910"),
-    ("http://10.42.0.5:8910", "10.42.0.5:8910"),
-    ("https://10.42.0.5:8910/", "10.42.0.5:8910"),
+    ("192.0.2.6:8910", "192.0.2.6:8910"),
+    ("http://192.0.2.6:8910", "192.0.2.6:8910"),
+    ("https://192.0.2.6:8910/", "192.0.2.6:8910"),
 ])
 def test_normalize_verifier_url(given, want):
     assert remote_client.normalize_verifier_url(given) == want
@@ -147,7 +147,7 @@ def test_run_wires_tokenize_proposal_loop_and_detokenize(monkeypatch):
     ap = remote_client.build_arg_parser()
     args = ap.parse_args([
         "--draft-model-path", "draft.gguf",
-        "--verifier-url", "http://10.42.0.5:8910",
+        "--verifier-url", "http://192.0.2.6:8910",
         "--prompt", "hello",
         "--max-tokens", "1",
         "--k", "2",
@@ -161,7 +161,7 @@ def test_run_wires_tokenize_proposal_loop_and_detokenize(monkeypatch):
     # though --k=2 was passed — that's proposal_loop's own bounding, not this script's.
     assert draft.calls == [([1, tokenizer._id_for("hello")], 1)]
     # http_submit got the normalized peer, the draft's proposal, and the CLI timeout
-    assert submitted == [("10.42.0.5:8910", [777], 1.5)]
+    assert submitted == [("192.0.2.6:8910", [777], 1.5)]
     # detokenize sees exactly what proposal_loop committed (the single correction token)
     assert text == "world"
     assert draft.closed is True

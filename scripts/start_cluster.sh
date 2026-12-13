@@ -26,11 +26,11 @@ set -e
 
 # host                       port  start  end  mode    sub_gguf            daemon_bin
 WORKERS=(
-  "node-a 5530   0    6  first   /tmp/cuts5/w0.gguf  /home/operator/llama.cpp/build/bin/llama-nakshatra-worker"
-  "node-b                       5531   6   12  middle  /tmp/w1.gguf        /Users/operator/llama.cpp/build/bin/llama-nakshatra-worker"
-  "node-c          5532  12   17  middle  /tmp/w2.gguf        /Users/operator/llama.cpp/build/bin/llama-nakshatra-worker"
-  "node-d                         5533  17   23  middle  /tmp/w3.gguf        /Users/mi/llama.cpp/build/bin/llama-nakshatra-worker"
-  "node-e                       5534  23   28  last    /tmp/w4.gguf        /Users/operator/llama.cpp/build/bin/llama-nakshatra-worker"
+  "node-a 5530   0    6  first   /tmp/cuts5/w0.gguf  ~/llama.cpp/build/bin/llama-nakshatra-worker"
+  "node-b                       5531   6   12  middle  /tmp/w1.gguf        ~/llama.cpp/build/bin/llama-nakshatra-worker"
+  "node-c          5532  12   17  middle  /tmp/w2.gguf        ~/llama.cpp/build/bin/llama-nakshatra-worker"
+  "node-d                         5533  17   23  middle  /tmp/w3.gguf        ~/llama.cpp/build/bin/llama-nakshatra-worker"
+  "node-e                       5534  23   28  last    /tmp/w4.gguf        ~/llama.cpp/build/bin/llama-nakshatra-worker"
 )
 
 MODEL_ID="prithvi-q8"

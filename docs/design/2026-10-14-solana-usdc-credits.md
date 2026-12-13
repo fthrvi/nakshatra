@@ -1,7 +1,7 @@
 # Solana USDC deposits and payouts for Nakshatra credits — design (DEVNET ONLY)
 
 **Status:** design, not built. 2026-10-14. Architect: Fable (network lane).
-**Scope rule from Biswa:** no own chain; Solana settlement; real money stays DEVNET until he
+**Scope rule from the operator:** no own chain; Solana settlement; real money stays DEVNET until he
 separately decides mainnet (legal weight: money transmission, taxes, KYC — see §9).
 
 ## 0. The shape in one paragraph
@@ -18,20 +18,20 @@ and the daily proof is one comparison: `-balance(treasury) == on-chain vault USD
 
 | Reused as-is | Where | Note |
 |---|---|---|
-| Ledger v2 store: accounts/receipts/journal(append-only)/nonces, `settle`, `transfer`, `dispute`, `_tx` BEGIN IMMEDIATE | `~/neuron/python/core/ledger_store.py` (journal `kind` is free TEXT, no CHECK → new kinds need no migration; `kind` at :163-175) | live at 10.42.0.1:8097, `~/.neuron/credits/ledger.sqlite` |
-| Signed-envelope auth, roster → operator/tier, `verify_receipt` (receipt_id = content+run_id) | `~/neuron/python/ledger_auth.py`, `ledger_server.py:247-332` (`V2LedgerService`) | every new route is one more branch in `do_GET`/`do_POST` |
+| Ledger v2 store: accounts/receipts/journal(append-only)/nonces, `settle`, `transfer`, `dispute`, `_tx` BEGIN IMMEDIATE | `<adjacent-project-path>` (journal `kind` is free TEXT, no CHECK → new kinds need no migration; `kind` at :163-175) | live at 192.0.2.10:8097, `<private-state-dir>` |
+| Signed-envelope auth, roster → operator/tier, `verify_receipt` (receipt_id = content+run_id) | `<adjacent-project-path>`, `ledger_server.py:247-332` (`V2LedgerService`) | every new route is one more branch in `do_GET`/`do_POST` |
 | Roster TSV `pubkey name operator tier tenant [coord]`; extra columns ignored (`load_roster` reads `fields[:5]`, coord = `fields[5]`) | `ledger_auth.py:161-185`, `~/.nakshatra/admission-peers.tsv` | a 7th column is append-safe |
 | Client signer, enforce mode, `balance()` | `~/nakshatra/scripts/ledger_client.py` (+ `~/wt/nak-consumer` branch `network/outsider-consumer`: `NAKSHATRA_LEDGER_MODE=enforce`, `nak gateway on --ledger-url`, MCP `nak_balance`) | add `wallet()`/`withdraw()` beside `balance()` |
 | Accounting front door + env-selected backends | `~/nakshatra/scripts/accounting.py` (`ESCROW_BACKENDS`, `NAKSHATRA_ESCROW`) | money edges get named here, nowhere else |
 | Task escrow adapter contract open/release/refund/status | `~/nakshatra/scripts/network/settle.py:32-47`, used by `nakd.py:746-755` via signer `approve_spend` | STAYS in-ledger (units are now USDC-backed, so in-ledger escrow IS money escrow) |
-| Person-key signer with caps, `approve_spend` → `needs_human`, `NAK_CUSTODY` | `~/sthambha/sthambha/signer.py:297-331` | an outsider's `nak withdraw` goes through THEIR signer caps |
-| Human approval path (Touch ID / Face ID via broker :8902) | `~/trisul/infra/pillar-agent/write_gate.py:603` `_fingerprint_presence` | the ONLY approval door; tests inject fake presence, never hit :8902 |
-| Vault-held Solana key + solders signing + stdlib JSON-RPC + DRY-RUN/kill-file/audit pattern | `~/trisul/infra/sol-desk/executor.py` (`vault_get` :97, `rpc` :231, `Signer` :279-297, `KILL_FILE` :44, `armed` :115) | copy the pattern into Neuron; the sol-desk service itself is disabled, venv empty |
-| Vault | `~/trisul/infra/vault/vault.py` (`vault get/put/list`, audited) | treasury secret lives here, nowhere else |
+| Person-key signer with caps, `approve_spend` → `needs_human`, `NAK_CUSTODY` | `<adjacent-project-path>` | an outsider's `nak withdraw` goes through THEIR signer caps |
+| Human approval path (Touch ID / Face ID via broker :8902) | `<adjacent-project-path>` `_fingerprint_presence` | the ONLY approval door; tests inject fake presence, never hit :8902 |
+| Vault-held Solana key + solders signing + stdlib JSON-RPC + DRY-RUN/kill-file/audit pattern | `<adjacent-project-path>` (`vault_get` :97, `rpc` :231, `Signer` :279-297, `KILL_FILE` :44, `armed` :115) | copy the pattern into Neuron; the sol-desk service itself is disabled, venv empty |
+| Vault | `<adjacent-project-path>` (`vault get/put/list`, audited) | treasury secret lives here, nowhere else |
 | Tooling on hub | solana-cli 4.1.2 (config = devnet, `~/.config/solana/id.json` does NOT exist), spl-token, solana-test-validator, anchor 1.2.0 | no `solders`/`base58` in system python |
 
-**Parked, not reused:** `~/neuron-escrow` (worktree on `escrow/devnet-v0`, untracked Anchor
-counter template — nothing escrow-specific written); `neuron/python/core/wallet.py` and
+**Parked, not reused:** `<adjacent-project-path>` (worktree on `escrow/devnet-v0`, untracked Anchor
+counter template — nothing escrow-specific written); `<adjacent-project-path>` and
 `chain_client.py` (Substrate/ss58, PAUSED). Branch `forgejo/incentive/v1-credit-ledger` is the
 v1 JSON ledger already migrated; nothing on it touches Solana.
 
@@ -56,7 +56,7 @@ Why, against a custom program:
 - What we give up: on-chain escrow semantics visible to third parties. Not needed while the
   ledger is the meter; revisit only if two hubs must settle with each other.
 
-This is the ONE decision that needs Biswa (it reverses a prior decided item) — see §10.
+This is the ONE decision that needs the operator (it reverses a prior decided item) — see §10.
 
 ## 3. Money model inside the ledger
 
@@ -66,7 +66,7 @@ This is the ONE decision that needs Biswa (it reverses a prior decided item) —
   `withdraw_release` (hold undone). `sum(balances) == 0` is preserved.
 - **Unit and rate (fixed):** keep the ledger unit = 1 token-layer, and fix
   `RATE = 100 credits per µUSDC` (1 USDC = 10^8 credits). No re-denomination of existing
-  rows; bro's +280 stays +280 (= $0.0000028). Rate is a constant in Neuron, changed only by a
+  rows; worker-c's +280 stays +280 (= $0.0000028). Rate is a constant in Neuron, changed only by a
   git change + restart; every deposit/withdraw journal row records the rate used (`detail.rate`).
   Changing it re-prices every balance, so treat it as permanent; price adjustment happens via
   §4's multiplier, not via RATE. `MAX_UNITS = 10^12` = $10,000 per op/balance — fine on devnet;
@@ -89,7 +89,7 @@ This is the ONE decision that needs Biswa (it reverses a prior decided item) —
   `HOLD_S` (7 days, = dispute window) and the receipt is still `settled`. Earnings paid from
   someone's overdraft are never cashable until that someone deposits.
 
-## 4. Pricing (Biswa 2026-10-13: consumers get ~18 tokens today)
+## 4. Pricing (the operator 2026-10-13: consumers get ~18 tokens today)
 
 Problem: units = tokens × layers (10 tokens on llama32-3b = 280 units) while TIER_LIMITS are
 stranger 100 / known 500 / trusted 5000 (`ledger_store.py:30-35`, mirrored
@@ -115,7 +115,7 @@ so no trust in an asserted `model_id` (receipt.py:52 says weights are NOT verifi
   the comment at `creditlimit.py:24-31` already warns about drift). Deposits are THE consumer
   path; the overdraft exists so a first run works before the first deposit indexes.
 
-## 5. Consumer-only nodes (Biswa 2026-10-13)
+## 5. Consumer-only nodes (the operator 2026-10-13)
 
 A slow laptop running only a harness must use the network without serving and without a
 worker invite.
@@ -123,7 +123,7 @@ worker invite.
   `joincode._validate_invite_kind` (`scripts/joincode.py:134-152`) gains `consumer` with a
   `{redeem, code, tier, starter}` block (same shape as `worker`, no port/coord). Redeem reuses
   the node-key-signed Redeem v2 path (`scripts/network/join_setup.py:99` →
-  `trisul/infra/onboarding/onboard_server.py`), which appends the roster row
+  `<adjacent-project-path>`), which appends the roster row
   `pubkey name operator tier tenant - consumer` (7th column `role`; `load_roster` ignores it,
   the planner/registrar must skip `role=consumer` rows and never summon them).
 - **Tier mapping:** the invite's tier sets only the overdraft (§4); default `known` because
@@ -148,7 +148,7 @@ worker invite.
 - Blast radius: the node key sits on every box, is loaded by long-running services (worker,
   gateway, ledger client) and signs envelopes constantly; its compromise today costs at most
   one overdraft. Reusing it as the wallet turns that into "steal the USDC". The person key
-  (`~/.sthambha/person-TEST.key`) is the correct money ancestor; nodes are delegates.
+  (`~/.<adjacent-project-path>`) is the correct money ancestor; nodes are delegates.
 - Rotation differs: node key = roster edit; wallet = move funds.
 - Privacy: a wallet derived from the node key links a public node identity to its whole
   on-chain history for every stranger that sees the roster.
@@ -194,18 +194,18 @@ one, past cooling). Ledger: tier ≥ `known` for earnings (any tier for own net 
 - Batching: one tx per withdrawal in v1 (simplest reconcile); multi-transfer batching later.
 - Fees: SOL for tx fees from the treasury; alert when treasury SOL < 0.05.
 - Fail-closed defaults: `NAK_FUNDS=off` ⇒ DRY-RUN (everything logged, nothing broadcast);
-  kill file `~/.neuron/credits/payout.off` stops payouts immediately; indexer keeps running.
+  kill file `<private-state-dir>` stops payouts immediately; indexer keeps running.
 
 **Hub ledger down:** deposits are on-chain and get indexed on restart (idempotent). No
 withdrawal can be requested; `sent` ones still finalize. Consumer gateways in enforce mode
-fail closed (already designed); Prithvi's own gateway stays fail-open (unchanged).
+fail closed (already designed); the agent harness's own gateway stays fail-open (unchanged).
 
 ## 8. Reconciliation, safety, limits
 
 - **Daily proof (`nak-reconcile`, timer):** `−balance(treasury) == RATE × (Σ on-chain USDC in
   all treasury-owned token accounts) − Σ(sent-not-finalized holds)`; plus `sum(all balances)==0`;
   plus Σ `chain_refs` deposits == Σ journal `deposit`. Writes a signed report to
-  `~/.neuron/credits/reconcile/<date>.json`; any mismatch drops the kill file and pings Biswa
+  `<private-state-dir>`; any mismatch drops the kill file and pings the operator
   (Buzz, via the existing broker notify path). Ledger already in `backup-sources.tsv`.
 - **Rate limits:** per-operator 1 withdrawal/day, `NAK_PAYOUT_DAY_CAP` global
   (devnet default 50 USDC), `NAK_PAYOUT_AUTO_CAP` per tx (devnet default 5 USDC), hub RPC
@@ -232,26 +232,24 @@ fail closed (already designed); Prithvi's own gateway stays fail-open (unchanged
 | Hub operator (us) | Journal append-only triggers; signed daily proof; roster + prices in git. The hub CAN still mint by editing SQLite — only honesty and the published proof bound that; say so in the doc. |
 | Payout to wrong address | Bound address only, 48 h cooling on change, description shown to the human is rendered from parsed fields (signer.py finding 3 pattern). |
 
-**Legal weight (mainnet only, flagged now):** holding and paying out customers' USDC is money
-transmission (FinCEN MSB + state licences), payouts create tax reporting, KYC thresholds apply,
-and memory records that real-money payouts wait for a legal/visa check. Devnet carries none of
-this; the switches (`NAK_FUNDS`, `NAK_SOLANA_CLUSTER`) refuse mainnet unless every other switch
-is `enforced`.
+**Mainnet boundary:** production legal and regulatory requirements are outside
+this engineering design. The documented switches keep mainnet disabled unless
+the separately reviewed production controls are enforced.
 
 ## 10. Ordered build plan — each slice = one Codex task with tests, devnet only
 
-Impact÷effort ranking is the order. No slice touches `~/.hermes-*`, the live gateway, the
-outreach loop, or the hub GPU. Everything is additive behind defaults that do nothing.
+Impact÷effort ranking is the order. No slice touches unrelated private state or
+live services. Everything is additive behind defaults that do nothing.
 
 | # | Slice (repo, files) | Verify | Rollback |
 |---|---|---|---|
-| S1 | **Ledger money model** (Neuron): `core/ledger_store.py` +`treasury`, tables `chain_refs`/`deposit_accounts`/`payout_addresses`/`withdrawals`, methods `deposit`, `withdraw_hold/finalize/release`, `withdrawable`, `detail.funded` on earn rows; new `TIER_LIMITS` (§4) + `creditlimit.py` mirror; `RATE` constant. Pure SQLite, no network. | `python -m pytest neuron/python/tests` incl. new: sum==0 with deposits, idempotent `deposit(ref)`, unfunded earnings not withdrawable, hold→release restores, int64 bounds. Existing suite green. | Tables are additive; `git revert` + restart; no data migration to undo. |
+| S1 | **Ledger money model** (Neuron): `core/ledger_store.py` +`treasury`, tables `chain_refs`/`deposit_accounts`/`payout_addresses`/`withdrawals`, methods `deposit`, `withdraw_hold/finalize/release`, `withdrawable`, `detail.funded` on earn rows; new `TIER_LIMITS` (§4) + `creditlimit.py` mirror; `RATE` constant. Pure SQLite, no network. | `python -m pytest <adjacent-project-path>` incl. new: sum==0 with deposits, idempotent `deposit(ref)`, unfunded earnings not withdrawable, hold→release restores, int64 bounds. Existing suite green. | Tables are additive; `git revert` + restart; no data migration to undo. |
 | S2 | **Consumer admission** (Nakshatra + trisul onboarding): `joincode.py` kind `consumer` (+`starter`), `nak invite --kind consumer`, Redeem v2 appends `role=consumer` row, `starter` transfer at redeem; planner/registrar skip `role=consumer`. | `tests/test_joincode*.py`, `tests/test_nak_*.py`; a fake onboard server; roster fixture with a consumer row proves `load_roster` and the planner ignore it. | Rows removable; invite kind unknown to old code is rejected (existing validation). |
-| S3 | **Chain read side** (Neuron): `python/chain/solana_rpc.py` (stdlib JSON-RPC, from sol-desk `rpc`), `python/chain/indexer.py`, user unit `nak-indexer.service` (default disabled). `solders`+`base58` pinned in `python/requirements-chain.txt`, venv `~/.neuron/venv-chain` (not git). | `solana-test-validator` fixture: create mint, treasury, deposit account, transfer, assert one `deposit` row; replay the same tx → no second row; restart → no change. | Disable unit; rows stay (append-only, correct). |
+| S3 | **Chain read side** (Neuron): `python/chain/solana_rpc.py` (stdlib JSON-RPC, from sol-desk `rpc`), `python/chain/indexer.py`, user unit `nak-indexer.service` (default disabled). `solders`+`base58` pinned in `python/requirements-chain.txt`, venv `<private-state-dir>` (not git). | `solana-test-validator` fixture: create mint, treasury, deposit account, transfer, assert one `deposit` row; replay the same tx → no second row; restart → no change. | Disable unit; rows stay (append-only, correct). |
 | S4 | **Keyholder/payout** (Neuron): `python/chain/payout.py` = `nak-treasury` (vault key, deposit-account creation, approve→sent-before-broadcast→finalize, expiry rebuild, caps, kill file, DRY-RUN unless `NAK_FUNDS=on`), approval via `write_gate._fingerprint_presence` with injected presence in tests. | Validator tests: cap → auto; over cap → fake presence; blockhash expiry → new sig, exactly one landed transfer; kill file halts. **Never calls :8902 for real.** | Kill file; disable unit; holds `released` by a one-shot CLI. |
 | S5 | **Routes + client + UX**: Neuron `ledger_server.py` `GET /wallet`, `POST /wallet/bind`, `POST /withdraw` (signed envelopes, same `_row_identity`); Nakshatra `ledger_client.wallet()/withdraw()`, `nak wallet …`, MCP `nak_wallet` (read-only), `accounting.py` names the backend; VPS front path-allow `/ledger/wallet*`,`/ledger/withdraw` (nginx site, backup first). | `test_ledger_server.py` route tests (401 unsigned, 403 unbound address, 422 under min); `tests/test_nak_mcp_consumer.py` shows no key material in `nak_wallet`; `nak gateway status` unchanged. | Remove nginx locations from the site file backup; routes 404 when the feature env is unset. |
 | S6 | **Reconcile + runbook**: `python/chain/reconcile.py` + timer, Buzz alert, kill on mismatch; `docs/COMPONENTS.md` rows; THREAT_MODEL §5/§9 text; `backup-sources.tsv` already covers the DB. | Validator test: inject a bogus journal row in a temp copy → mismatch → kill file written. | Disable timer. |
-| S7 | **Devnet drill** (manual, logged): own test mint; bro's node (`known`) deposits 10 test-USDC, runs inference through the front, hub worker earns, bro withdraws own net deposit; a hub-side withdrawal over `AUTO_CAP` exercises the real Face ID once, with Biswa present. | Reconcile report equals chain; journal shows deposit → spend → earn → withdraw. | `NAK_FUNDS=off`. |
+| S7 | **Devnet drill** (manual, logged): own test mint; worker-c's node (`known`) deposits 10 test-USDC, runs inference through the front, hub worker earns, worker-c withdraws own net deposit; a hub-side withdrawal over `AUTO_CAP` exercises the real Face ID once, with the operator present. | Reconcile report equals chain; journal shows deposit → spend → earn → withdraw. | `NAK_FUNDS=off`. |
 
 **Test strategy:** unit = SQLite only (S1/S2/S5); integration = `solana-test-validator`
 (S3/S4/S6, already installed, no network); devnet = S7 only, by hand, never in CI.
@@ -259,15 +257,15 @@ All tests use `HOME=$(mktemp -d)`, fake presence, and a throwaway roster.
 
 **Out of scope (v1):** mainnet; Anchor/on-chain escrow; payment channels; prompt-token
 pricing and per-model multipliers ≠ 1; KYC; multisig; batching multiple payouts per tx;
-cross-hub settlement; any change to Prithvi's gateway env or the outreach loop.
+cross-hub settlement; any change to the agent harness's gateway env or the outreach loop.
 
-## 11. DECISIONS for Biswa
+## 11. DECISIONS for the operator
 
-**DECIDED 2026-10-13 (Biswa): 1 = plain SPL vault + indexer (Anchor escrow parked); 2 = RATE 100 credits/µUSDC and overdrafts $0.01/$0.25/$2.50 accepted; 3 = devnet payout defaults accepted (AUTO_CAP 5, DAY_CAP 50, 7-day hold, known+ to cash earnings). Mainnet, fees, multisig, legal/KYC remain his, undecided.**
+**DECIDED 2026-10-13 (the operator): 1 = plain SPL vault + indexer (Anchor escrow parked); 2 = RATE 100 credits/µUSDC and overdrafts $0.01/$0.25/$2.50 accepted; 3 = devnet payout defaults accepted (AUTO_CAP 5, DAY_CAP 50, 7-day hold, known+ to cash earnings). Mainnet, fees, multisig, legal/KYC remain his, undecided.**
 
 1. **DECISION (blocks S3):** accept *plain SPL vault + indexer* and park the Anchor escrow
    (reverses the 10-02 "devnet ESCROW = money truth" item). Recommendation: accept; the
-   scaffold stays untracked in `~/neuron-escrow` for a later cross-hub need.
+   scaffold stays untracked in `<adjacent-project-path>` for a later cross-hub need.
 2. **DECISION (blocks S1):** `RATE = 100 credits/µUSDC` (1 USDC = 10^8 token-layers) and the
    new overdrafts ($0.01 / $0.25 / $2.50). Recommendation: accept; it keeps every existing
    ledger row valid.

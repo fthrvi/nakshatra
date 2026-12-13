@@ -9,7 +9,7 @@ my machine?* Here is the answer from the code, with the parts that were wrong ca
 ⚠️ Note (2026-09-13): `scripts/join/` (the `nakshatra join` package referenced below) is a
 phase-contract decision engine, not a live onboarding path — the real `--code` flow cannot
 complete any phase today (no coordinator serves `/v1/join-info`, no keygen in-package, no
-box/package-fact producers). Live onboarding is `~/trisul/infra/onboarding/worker.sh`
+box/package-fact producers). Live onboarding is `<adjacent-project-path>`
 (strangers) or `nakshatra-registrar` (owned nodes). The security fixes below are real and
 apply to whichever path a node reaches this daemon through — see nakshatra memory
 `reference_join_package_scoping_and_verdict.md`.

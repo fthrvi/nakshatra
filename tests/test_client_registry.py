@@ -1,7 +1,7 @@
-"""Tests for the Sthambha-registry chain-discovery path in client.py.
+"""Tests for the inference runtime-registry chain-discovery path in client.py.
 
 This is the L2↔L3 integration's own falsifiable claim (four-project
-architecture, Phase 3): a client points `--registry <pillar>` at Sthambha,
+architecture, Phase 3): a client points `--registry <pillar>` at the inference runtime,
 queries the live peer registry, and assembles a contiguous worker chain
 WITHOUT reading a static cluster YAML. The pieces shipped long ago
 (worker self-registers + heartbeats; pillar serves /peers and /chain;
@@ -157,17 +157,17 @@ def test_sanitize_spki_non_hex():
 
 def test_contiguous_two_worker_chain():
     peers = [
-        _peer("worker-last", address="10.0.0.6:5531", layers=(14, 28)),
-        _peer("worker-first", address="10.0.0.5:5530", layers=(0, 14)),
+        _peer("worker-last", address="192.0.2.7:5531", layers=(14, 28)),
+        _peer("worker-first", address="192.0.2.6:5530", layers=(0, 14)),
     ]
     with _fake_pillar(peers) as url:
         chain = cli.build_chain_from_registry(url, "llama-test")
 
     assert [c["layer_start"] for c in chain] == [0, 14]
     assert [c["layer_end"] for c in chain] == [14, 28]
-    assert chain[0]["address"] == "10.0.0.5"
+    assert chain[0]["address"] == "192.0.2.6"
     assert chain[0]["port"] == 5530
-    assert chain[1]["address"] == "10.0.0.6"
+    assert chain[1]["address"] == "192.0.2.7"
     assert chain[1]["port"] == 5531
 
 
@@ -192,9 +192,9 @@ def test_rpc_latency_tiebreak_within_tier():
     # Both offer layer 0 with equal quality (verified GPU); lower
     # recent_rpc_ms must win the slot.
     peers = [
-        _peer("slow", address="10.0.0.9:5530", layers=(0, 14), rpc_ms=80.0),
-        _peer("fast", address="10.0.0.8:5530", layers=(0, 14), rpc_ms=5.0),
-        _peer("tail", address="10.0.0.7:5531", layers=(14, 28)),
+        _peer("slow", address="192.0.2.10:5530", layers=(0, 14), rpc_ms=80.0),
+        _peer("fast", address="192.0.2.9:5530", layers=(0, 14), rpc_ms=5.0),
+        _peer("tail", address="192.0.2.8:5531", layers=(14, 28)),
     ]
     with _fake_pillar(peers) as url:
         chain = cli.build_chain_from_registry(url, "llama-test")
@@ -205,10 +205,10 @@ def test_rpc_latency_tiebreak_within_tier():
 
 def test_offline_peers_skipped():
     peers = [
-        _peer("offline-first", address="10.0.0.1:5530", layers=(0, 14),
+        _peer("offline-first", address="192.0.2.2:5530", layers=(0, 14),
               online=False),
-        _peer("online-first", address="10.0.0.2:5530", layers=(0, 14)),
-        _peer("tail", address="10.0.0.3:5531", layers=(14, 28)),
+        _peer("online-first", address="192.0.2.3:5530", layers=(0, 14)),
+        _peer("tail", address="192.0.2.4:5531", layers=(14, 28)),
     ]
     with _fake_pillar(peers) as url:
         chain = cli.build_chain_from_registry(url, "llama-test")
@@ -220,9 +220,9 @@ def test_drifty_peer_used_only_as_last_resort(capsys):
     # Only a drifty GPU covers [0,14); it must still be included so the
     # chain can form, with a stderr warning.
     peers = [
-        _peer("drifty", address="10.0.0.4:5530", layers=(0, 14),
+        _peer("drifty", address="192.0.2.5:5530", layers=(0, 14),
               gpus=[_gpu(chain_status="drifty")]),
-        _peer("tail", address="10.0.0.5:5531", layers=(14, 28)),
+        _peer("tail", address="192.0.2.6:5531", layers=(14, 28)),
     ]
     with _fake_pillar(peers) as url:
         chain = cli.build_chain_from_registry(url, "llama-test")
@@ -232,7 +232,7 @@ def test_drifty_peer_used_only_as_last_resort(capsys):
 
 
 def test_no_layer_zero_raises():
-    peers = [_peer("mid", address="10.0.0.5:5530", layers=(14, 28))]
+    peers = [_peer("mid", address="192.0.2.6:5530", layers=(14, 28))]
     with _fake_pillar(peers) as url:
         with pytest.raises(RuntimeError, match="layer 0"):
             cli.build_chain_from_registry(url, "llama-test")

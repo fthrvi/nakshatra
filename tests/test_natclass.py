@@ -36,7 +36,7 @@ class TestClassifyNAT(unittest.TestCase):
     
     def test_mapped_ip_equals_local_ip_none(self):
         observations = [
-            {"local_port": 1234, "server": "stun1.example.com", "mapped_ip": "192.168.1.100", "mapped_port": 5000, "local_ip": "192.168.1.100"}
+            {"local_port": 1234, "server": "stun1.example.com", "mapped_ip": "203.0.113.101", "mapped_port": 5000, "local_ip": "203.0.113.101"}
         ]
         result = classify_nat(observations)
         self.assertEqual(result, ("none", "mapped_ip equals local_ip"))
