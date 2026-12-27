@@ -66,14 +66,13 @@ the default in llama.cpp's new router mode, evicts exactly the tenant we must ne
 | N10 | EAGLE-3 heads are a config away | Training failed: `head_step{500..2000}.pt` exist; log ends at step 6800 with `acc0_avg200=0.000` | Head learned nothing. EAGLE here is a training project, not an experiment | `findings/k-sweep-and-eagle-check.md` |
 | N11 | Engine rebase b8445→b9992 gave 10× | Self-corrected to perf-neutral: 10.23 vs 10.24 tok/s at matched clocks; ~104 vs ~106 at `auto` | The 10× was a clock-state confound (`power_dpm_force_performance_level`). The durable finding is the confound | commit `59d35e4f`; `<adjacent-project-path>` |
 
-Two additional results are negatives about *us* rather than about techniques, and belong in the
+One additional result is a negative about *us* rather than about a technique, and belongs in the
 same register. Phase 0b showed that setting `cb_eval` forces a scheduler synchronise that breaks
 adjacent-node fusion, flipping a close-call argmax at layer 13 (wire proven byte-exact:
 73 728 bytes, fnv1a `0x1a47d8111f060f36` on both sides) — which is why the production patches
-modify the graph *builder* and not execution. And the fabric micro-benchmark localised the
-residual per-node GPU cost to a single API call: `llama_get_embeddings` took 3.21 ms of a 3.70 ms
-round trip (86%) while the decode matmul took 0.33–0.37 ms (9%) and the host-side handoff ~6 µs.
-Nobody has attacked that readback.
+modify the graph *builder* and not execution. An earlier version of this paragraph also reported
+that `llama_get_embeddings` took 86% of a 3.70 ms GPU round trip; that number is withdrawn
+(see [`vs-mesh-llm.md` §3](vs-mesh-llm.md#3-correction-the-86-readback-number-is-withdrawn)).
 
 One open blocker deserves its own line because it undercuts the doctrine's own justification.
 The engine choice is "llama.cpp, *because* the fleet includes Apple Metal." Yet a Metal worker in
@@ -195,12 +194,9 @@ regression a one-user fleet carries for months. llama-bench `q8_0/q8_0`, `q4_0/q
 afternoon, combined with K1.
 
 **K3 — Attack the readback, not the arithmetic.**
-*Hypothesis:* `llama_get_embeddings` at 86% of a 3.70 ms GPU round trip is the last on-node cost
-worth removing; keeping the activation device-resident (or batching the readback across a
-speculative round) should cut per-stage time materially.
-*Experiment:* instrument a layer-0 slice with a device-resident handoff path; compare per-stage ms.
-*Bar:* ≥30% reduction in per-stage wall time on the GPU path.
-*Hardware:* home fleet. This is the only kernel-adjacent item with a mechanism already measured.
+*Withdrawn.* This item rested on the 86% readback number, which a December 2026 recheck on the
+same card did not reproduce: the fetch is about 1–6% of a step on the RX 9070 XT. See
+[`vs-mesh-llm.md` §3](vs-mesh-llm.md#3-correction-the-86-readback-number-is-withdrawn).
 
 ### 4.2 Engine layer
 

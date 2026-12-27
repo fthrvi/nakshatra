@@ -50,15 +50,23 @@ inference):
 | **Wire versioning** | Versioned protobuf control plane, ALPN-negotiated, legacy fallback | Adopted the *pattern*; added explicit control-version **negotiate-or-reject** at discovery and the live handshake (P4) |
 | **Maturity gaps** | Has discovery, NAT traversal, FT, MoE, batching | Had none of those at the start; v1.0 added discovery + packages + routing + versioning |
 
-## 3. The deepest Nakshatra-specific edge
+## 3. Correction: the 86% readback number is withdrawn
 
-The micro-benchmark localized **86% of a 3.7 ms GPU round-trip to a GPU→host DMA
-readback** (`llama_get_embeddings`) on the RX 9070 XT / ROCm — the residual
-on-node cost is **DMA, not matmul or wire**. Nobody else benchmarks this hardware.
-This is the next structural lever (Toyota **SMED**: keep hidden-state on-device
-between co-located stages / fuse the boundary copy), and it is *ours* to own —
-unreachable by a networking-only approach. (Single-cluster, unreplicated; it
-inverts in CPU mode — replicate before optimizing on it.)
+An earlier version of this section said a micro-benchmark had placed 86% of a 3.7 ms GPU round
+trip (3.21 ms) in the GPU→host readback (`llama_get_embeddings`) on the RX 9070 XT / ROCm, and
+called keeping the hidden state on the device the deepest Nakshatra-specific lever. We withdraw
+that number.
+
+- **The timer misled us.** `llama_get_embeddings` waits for the GPU to finish the step before it
+  hands back the hidden state, so the 3.21 ms mixed compute, waiting and copying into one figure.
+- **A December 2026 recheck on the same card did not reproduce it.** With the wait timed on its
+  own, at 1 token and no pause, over 24 fresh starts (1, 5, 10 and 15 layers, three starts each,
+  with and without a separate GPU-sync probe, 30 measured steps per start), the whole fetch
+  (wait, `llama_get_embeddings` and copy) took 0.04–0.06 ms, 0.8–6.1% of a step, while the step
+  grew with the layers from about 0.9 ms at 1 layer to 5.1–5.6 ms at 15.
+- **The copy was only bounded, not isolated.** We did not time the DMA by itself; it is at most
+  that 0.04–0.06 ms fetch.
+- **We no longer claim the copy is the main cost.** On this card the step is the layers' compute.
 
 ## 4. How the difference shaped v1.0 — *borrow the mechanism, keep the wall*
 
